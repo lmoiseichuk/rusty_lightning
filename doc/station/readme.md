@@ -39,9 +39,9 @@ the screen and the log, and talks to the station over Wi-Fi.
 
 **The layout.**
 - **The core box** sits on the roof. It holds the FireBeetle, the DS3231, the
-  SEN0253 on its base, both packs with their chargers, cell 1's gauge, and three
-  switches: the pad's, the GNSS's and the rail's. The
-  GNSS sits on its lid beside the solar panel, which shades the packs.
+  SEN0253 on its base, both packs with their chargers, cell 1's gauge, and two
+  switches: the pad's and the rail's. The GNSS sits on its lid beside the solar
+  panel, which shades the packs.
 - **A 50 cm mast**, a fiberglass or plastic tube, rises from the core box. Two
   sheathed cables run inside it, in at least 16 mm of bore: ½-inch schedule 40
   PVC is about 15.8 mm, and stiffer in wind than a thinner tube. The SHT45 sits
@@ -115,7 +115,7 @@ the radio. It sits in the core box, 50 cm below everything that listens.
 | 4 GPIOs | one IRQ per SEN0290 |
 | 1 GPIO | the switched rail: the four lanes |
 | 1 GPIO | the pad's supply: off at reset, first on at boot |
-| 1 GPIO | the GNSS's switch, on the FireBeetle's 3.3 V |
+| 1 GPIO | the GNSS's nRESET, if its board brings it out |
 | 1 GPIO | the PCA9548A's RESET |
 | 1 GPIO | the BNO055's RST, pulled low and driven high, like the PCA9548A's RESET |
 | 1 GPIO | the DS3231's 1 Hz output, whenever the GNSS has no fix |
@@ -159,7 +159,8 @@ at 100 against 200 kHz.
 
 **Time.** The GNSS stays on all the time, and the ATGM336H-5N-31's PPS
 disciplines the P4's clock. Without a fix, the DS3231 (±2 ppm, ±3.5 ppm above
-40 °C: about 0.2–0.3 s a day, approx.) keeps the second through its 1 Hz output,
+40 °C, and up to ±1 ppm more from its crystal's aging in the first year: at
+most about 0.3–0.4 s a day, approx.) keeps the second through its 1 Hz output,
 open-drain with a pull-up, and the date in its registers on the module's backup
 cell; it also covers indoor testing, a power loss and a cold start. A module
 that trickle-charges its backup cell must not carry a CR2032. Each flash box gets station time in two steps
@@ -185,8 +186,7 @@ than one bigger one, so the boxes can never drain the core:
   - It feeds the FireBeetle straight into its VCC. DFRobot rates that input at
     5 V, but the board ran on a cell wired straight in, tried on the bench. A
     5 V boost is held in reserve in case it misbehaves on a low cell.
-  - The FireBeetle's own 3.3 V feeds the DS3231, the SEN0253 and the GNSS's
-    switch.
+  - The FireBeetle's own 3.3 V feeds the DS3231, the SEN0253 and the GNSS.
   - It feeds the pad and the SHT45 below it, through a switch in the core
     box and a 3.3 V linear regulator up there: the SEN0290s, the SHT45, the
     PCA9548A and bus B's pull-ups. The regulator must idle in
@@ -217,28 +217,27 @@ than one bigger one, so the boxes can never drain the core:
     the core box is on bus B, so the core carries on.
   - **The PCA9548A stays in this domain.** Its RESET line already recovers it.
 - **Every switch is off at reset, and every supply really reaches 0 V.**
-  - **The GNSS's AO3401A,** on 3.3 V, has a pull-up on its gate, so it too is
-    off while the P4 resets.
   - **Each switched supply has a bleed resistor** to ground at the pad end,
     about 10 kΩ, costing about 0.4 mA while on. A cut supply then falls to 0 V
     within about a second, and every chip on it gets a real power-on reset
     instead of hovering half-powered on its capacitors.
-  - **Nothing feeds a dead chip:** the PCA9548A's channels are off and the
-    GNSS's UART pins are inputs whenever their power is.
+  - **Nothing feeds a dead chip:** the PCA9548A's channels are off whenever
+    their power is.
   - **The SEN0253 is not switched, but its BNO055 is held in reset** by its RST
     pad, pulled low through about 2.2 kΩ, which beats the board's own 10 kΩ
     pull-up (about 1.5 mA while the firmware holds it high). So every P4 reset
     resets it too, and a BNO055 holding bus A's clock cannot outlive one. The
     BMP280 has no reset pin: at every boot bus A is clocked free, nine SCL
     clocks and a STOP, and the BMP280 takes its soft-reset command.
-- **The GNSS sits on the core box's lid**, beside the panel, on the FireBeetle's
-  3.3 V from cell 1 through its own switch. Its antenna goes at the lid's far end
-  from the FireBeetle's, and loses a little sky to the mast and the pad.
-  - **It stays on.** Its switch is for resets, like the pad's.
-  - **A switch, not a GPIO.** The switch is an AO3401A with its gate on a GPIO.
-    Its source sits at 3.3 V, which a GPIO's high level reaches, so it turns
-    fully off. A GPIO feeding the GNSS directly would sag under the module's
-    25 mA and more while it acquires (approx.).
+- **The GNSS sits on the core box's lid**, beside the panel, straight on the
+  FireBeetle's 3.3 V from cell 1, with no switch. Its antenna goes at the lid's
+  far end from the FireBeetle's, and loses a little sky to the mast and the pad.
+  - **Always on.** It draws under 25 mA running, with peaks up to 100 mA
+    (manual). It powers up and down with the P4, so neither can feed the other
+    through the UART, and it keeps its fix through a P4 reset.
+  - **If it hangs:** first its restart command over the UART, then its nRESET
+    (the module's pin 9, low to reset) from a GPIO, if its board brings it out.
+    Failing both, the DS3231 keeps the time.
   - **A filter at the module.** A ferrite bead and about 10 µF keep the
     FireBeetle's own switching out of its supply.
   - **Levels.** The bare ATGM336H-5N-31 is specified for 2.7–3.6 V, so 3.3 V
@@ -332,8 +331,9 @@ a dull day cell 1 gets the whole 1 Wh only while cell 2 is full.
   them. That is about 6.7 Wh a day, most of cell 1's load, and better than
   DFRobot's idle figure (80 mA at 5 V, about 10 Wh). With the SEN0253, the
   pad's supply and the GNSS on all the time, cell 1 carries about
-  9.9–10.7 Wh a day (approx.). Each dull day costs about 8.9–9.7 Wh, so its
-  30–44 Wh pack rides out about 3–5 of them. The P4 was at 360 MHz and the C6 always on;
+  9.9–10.7 Wh a day (approx.). Each dull day costs about 8.9–10.7 Wh, as cell 1
+  gets anything from all to none of a dull day's 1 Wh, so its 30–44 Wh pack
+  rides out about 3–5 of them. The P4 was at 360 MHz and the C6 always on;
   the savings below have not been tried yet.
 - **Cell 2 carries the four boxes all day,** about 9–16 Wh (approx.), against
   its 30–44 Wh: two to five days without sun.
@@ -415,7 +415,7 @@ damage a cheap card's sectors wherever its own mapping put them.
 | A radiation shield for the SHT45 | on hand | air temperature for the speed of sound, humidity, weather in the log |
 | Cable glands, breathing vents, desiccant, 1 mm stainless mesh | on hand | the core box, the pad and the flash boxes against rain, condensation and animals |
 | Acoustic membranes and fur windscreens | on hand | the microphones in rain and wind |
-| PCA9548A, AO3401A and AO3400 | on hand | a channel for each receiver and each lane; the pad's, the GNSS's and the rail's switches |
+| PCA9548A, AO3401A and AO3400 | on hand | a channel for each receiver and each lane; the pad's and the rail's switches |
 | MAX4466 modules and 6050 electret capsules (−52 dB) | ordered | compare a 6050 against the module's own capsule with a slow low sweep; turn the gain up for distant thunder |
 | 5 V boosts: two modules (8628 + SS24, A17v5u + SS12) | on hand | held in reserve, wired in only if a board misbehaves on the raw cell |
 | 64 GB high-endurance microSD | check stock | the log, recordings and images, as files |
@@ -425,7 +425,7 @@ damage a cheap card's sectors wherever its own mapping put them.
 | Per box: series resistors and capacitors for the ADC pins, a ferrite bead or 10–100 Ω and tens of µF for the analog supply, 47–100 Ω for SDA and SCL, 100 kΩ for the MS3625's SD | check stock | the wiring at the Super Mini (see Flash boxes) |
 | Four PTC fuses, about 200 mA hold | check stock | one per lane, on the pad |
 | A low-quiescent 3.3 V LDO (HT7333 or ME6211 class) | check stock | the pad's supply |
-| Three bleed resistors, about 10 kΩ | on hand | each switched supply falls to 0 V when cut |
+| Two bleed resistors, about 10 kΩ | on hand | each switched supply falls to 0 V when cut |
 | A ferrite bead and about 10 µF | check stock | the GNSS's 3.3 V, filtered at the module |
 | The core box, the pad (about 25 cm square), four arms and four flash boxes with two windows and a sky window each | to print, in white ASA with walls about 5 mm thick, a gasket in each lid | the station's boxes and arms |
 | Sheathed 24 AWG copper cable: 4 and 5 cores; 8 and 10 cores | on hand; ordered | up the mast a 10-core and a 4-core; a 4-core along each arm and for the pigtail. Measure each one's outer diameter |
@@ -637,9 +637,6 @@ of its own.
   the aim is no dip.
 - **Cutting the rail:** the channels first, then its power. A P4 reset does both
   at once, through the PCA9548A's RESET and the switch's pull-down.
-- **The GNSS's UART, while it is off.** The firmware sets its TX, RX and PPS
-  pins to inputs without pull-ups, and a 1 kΩ resistor sits in series with the
-  P4's TX, so an idle-high line does not power the GNSS through its inputs.
 - **Never plug a box's USB in while it is on a lane.** The lane feeds the Super
   Mini's 5V pin, which is its USB supply, and the AO3401A's body diode would
   carry USB's 5 V into cell 2.
@@ -995,15 +992,16 @@ over Wi-Fi in seconds; updates still wait for a storm-free day.
     is kept in NVS, and the rail is switched on for the check.
   - the panel acknowledges a report.
   - the loop has run 5 minutes under the watchdog.
-- **One reset resets everything.** Every boot starts with all three supplies
-  off, the BNO055 in reset and bus A clocked free, and brings them up in order:
+- **One reset resets everything.** Every boot starts with both switched
+  supplies off, the BNO055 in reset and bus A clocked free, and brings them up
+  in order:
   1. the pad: the PCA9548A comes out of reset with every channel off; the
      SEN0290s, each on its own channel, calibrate and tune one at a time; then
      the SHT45;
   2. the SEN0253: its BNO055 released from reset, about 650 ms to boot
      (typical, datasheet; no maximum, so it is given about 2 s), then into its
      raw mode; the BMP280 soft-reset, then started free-running;
-  3. the GNSS;
+  3. the GNSS, which runs on through a reset: its sentences and PPS checked;
   4. the rail, unless cell 2 is below its floor, with its lanes enabled one at
      a time and each box checked.
 
@@ -1021,7 +1019,7 @@ over Wi-Fi in seconds; updates still wait for a storm-free day.
 - **The pad.** A SEN0290 that stops answering gets its reset command over
   I2C, then a few seconds with the pad's supply cut, then a re-tune. A
   station that keeps misbehaving is simply rebooted: every boot power-cycles the
-  pad, the GNSS and the rail, and resets the BNO055 and the BMP280; the DS3231
+  pad and the rail, and resets the BNO055 and the BMP280; the DS3231, the GNSS
   and cell 1's gauge run on.
 - **Its own transmits.** Mark any AS3935 interrupt within about 10 ms of a Wi-Fi
   transmit as `own`. Measure first: one report a second for 10 minutes against a
@@ -1076,7 +1074,7 @@ ground network such as Blitzortung, or ears with times noted.
 | --- | --- | --- |
 | 0. Roof survey | a C3 with one SEN0290 on a cell at the roof spot for 30 minutes; Wi-Fi from the roof spot to the panel | under 0.1 disturbers a second, 30 times under the 3.1 measured indoors on the cell; the link delivers every frame |
 | 1. Does it hear outside | the FireBeetle 2 with one SEN0290, the DS3231, the card and cell 1's pack; reports over Wi-Fi; the FireBeetle alone beside one SEN0290, idling, then with bus A's reads running, about 417 a second | one storm with at least 50 GLM flashes within 20 km: at least 50 % detected (indoors: a tenth at best), unmatched strikes at most 20 % of detections |
-| 2. Self-powered on the roof | solar panel, three CN3065s, the two packs, cell 1's MAX17043 and cell 2's divider, SHT45, the rail switch, the ATGM336H on its own switch; two OTA slots with rollback, safe mode, the console over Wi-Fi; the log on the card | no rise in disturbers with the FireBeetle running in the core box; a Wi-Fi connect at a 3.3 V cell without a brownout; net charge at least zero on each pack over 7 days with 2 dull ones; the core box's temperature while charging, logged; 14 days without an unplanned reset; an image that never confirms rolls back; 20 power cuts while writing: no undetected corruption; bus B's rise time on a scope |
+| 2. Self-powered on the roof | solar panel, three CN3065s, the two packs, cell 1's MAX17043 and cell 2's divider, SHT45, the rail switch, the ATGM336H, always on; two OTA slots with rollback, safe mode, the console over Wi-Fi; the log on the card | no rise in disturbers with the FireBeetle running in the core box; a Wi-Fi connect at a 3.3 V cell without a brownout; net charge at least zero on each pack over 7 days with 2 dull ones; the core box's temperature while charging, logged; 14 days without an unplanned reset; an image that never confirms rolls back; 20 power cuts while writing: no undetected corruption; bus B's rise time on a scope |
 | 3. Four receivers | three more SEN0290s, each on its own PCA9548A channel, rods at 45° steps | misses spread evenly across bearings; the energy-ratio bearing's error against GLM reported |
 | 4. One flash box | a Super Mini with two looks, each a BPW34 and its op-amp, a sky TEMT6000, a MAX4466 and an MS3625, on one lane of the switched rail; time marks; OTA over I2C | time-mark error measured; the dark test passed; at night at least 50 % of GLM flashes within 20 km seen by light, under 1 false trigger an hour; thunder onsets for at least 50 % of strikes under 10 km; the disturber rate with the box polled against idle, at 100 against 200 kHz, with the box 10, 20 and 30 cm from a SEN0290; a lane's rise time on a scope; 3V3 at cell 2's floor through a flash write |
 | 5. All four boxes | the other three, every look calibrated with a strobe; thunder's direction from all four | night bearings within ±20° of GLM; thunder's directions for strikes under 5 km set against GLM's |
@@ -1205,8 +1203,19 @@ new reason.
 - **An NTC on each pack.** With no cut-off to drive it would only log, and the
   SEN0253's BMP280 and BNO055 in the same box, the P4's own sensor and the
   SHT45 outside already give the temperatures.
-- **The GNSS switched on only for storms and a daily fix.** It stays on: one
-  thing less to switch and time, and its PPS is always there.
+- **The GNSS switched on only for a sync every few hours.** It would save
+  about 2.7 Wh a day, a quarter of the core's: the station never moves, and
+  between syncs the DS3231 drifts only tens of milliseconds. It stays on for
+  simplicity: no switch, no rules for its UART while it is off, and its PPS
+  always there.
+- **The GNSS on cell 2.** A full cell 2 is at 4.2 V, over the module's 3.6 V,
+  so it would need a regulator of its own, and its UART would join two packs'
+  supplies, feeding whichever chip is unpowered. The energy would only move
+  from one pack to the other.
+- **The GNSS fed from a GPIO,** with a capacitor for its peaks. A P4 pin holds
+  only 2.64 V at 40 mA (datasheet), under the module's 2.7 V minimum, and the
+  module peaks at 100 mA. At each switch-on the empty capacitor nearly shorts
+  the pin.
 - **The GNSS on the pad,** with a 5-core cable of its own up the mast. It sits
   on the core box's lid instead: one cable fewer, and its UART and PPS never
   share the mast with the buses. The mast and the pad take a little of its sky.

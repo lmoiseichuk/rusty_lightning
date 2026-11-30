@@ -77,5 +77,5 @@
 <text x="657.0" y="588.0" font-size="12" text-anchor="start" fill="#1f2933">the GNSS on its lid, by the panel</text>
 <text x="657.0" y="606.0" font-size="12" text-anchor="start" fill="#1f2933">cell 1 and cell 2: four 18650s each</text>
 <text x="657.0" y="624.0" font-size="12" text-anchor="start" fill="#1f2933">CN3065s, a MAX17043, a divider</text>
-<text x="657.0" y="642.0" font-size="12" text-anchor="start" fill="#1f2933">switches: the pad, the GNSS, the rail</text>
+<text x="657.0" y="642.0" font-size="12" text-anchor="start" fill="#1f2933">switches: the pad, the rail</text>
 </svg>

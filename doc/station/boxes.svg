@@ -25,7 +25,7 @@
 <rect x="327.5" y="347.5" width="125.0" height="125.0" rx="6" fill="#e3f0fb" stroke="#2f6fae" stroke-width="1.6"/>
 <text x="390.0" y="384.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#2f6fae">The pad</text>
 <text x="390.0" y="404.0" font-size="12" text-anchor="middle" fill="#1f2933">SEN0290 plate</text>
-<text x="390.0" y="420.0" font-size="12" text-anchor="middle" fill="#1f2933">PCA9548A, GNSS</text>
+<text x="390.0" y="420.0" font-size="12" text-anchor="middle" fill="#1f2933">PCA9548A</text>
 <text x="390.0" y="436.0" font-size="12" text-anchor="middle" fill="#1f2933">a PTC per lane</text>
 <polygon points="360.0,247.5 420.0,247.5 420.0,209.9 390.0,197.5 360.0,209.9" fill="#f3dfa6" stroke="#b7791f" stroke-width="1.4" stroke-linejoin="round"/>
 <polygon points="360.0,247.5 420.0,247.5 420.0,221.7 390.0,209.3 360.0,221.7" fill="#fff6d6" stroke="#b7791f" stroke-width="1.0" stroke-linejoin="round"/>

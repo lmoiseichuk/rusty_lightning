@@ -567,7 +567,7 @@ def layout():
     figure.box(645, 530, 340, "Core box",
                ["FireBeetle 2, DS3231, SEN0253 on its base", "the GNSS on its lid, by the panel",
                 "cell 1 and cell 2: four 18650s each", "CN3065s, a MAX17043, a divider",
-                "switches: the pad, the GNSS, the rail"], STATION)
+                "switches: the pad, the rail"], STATION)
     return figure.save()
 
 
@@ -684,7 +684,7 @@ def boxes():
     figure.rect(centre_x - half, centre_y - half, 2 * half, 2 * half, STATION, radius=6)
     figure.text(centre_x, centre_y - 26, "The pad", 14, bold=True, anchor="middle", colour=STATION[1], check=False)
     figure.text(centre_x, centre_y - 6, "SEN0290 plate", 12, anchor="middle", check=False)
-    figure.text(centre_x, centre_y + 10, "PCA9548A, GNSS", 12, anchor="middle", check=False)
+    figure.text(centre_x, centre_y + 10, "PCA9548A", 12, anchor="middle", check=False)
     figure.text(centre_x, centre_y + 26, "a PTC per lane", 12, anchor="middle", check=False)
 
     windows = {}
