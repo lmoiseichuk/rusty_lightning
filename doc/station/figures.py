@@ -336,7 +336,7 @@ MAST = [
         (["spare"], "the pad's ground", "the pad's ground", True),
     ]),
     ("Bus", [
-        (["SDA", "SCL", "GND"], "bus B; cell 2's gauge", "the PCA9548A, the pigtail", False),
+        (["SDA", "SCL", "GND"], "bus B, from the P4", "the PCA9548A, the pigtail", False),
         (["spare"], "that ground", "that ground", True),
     ]),
 ]
@@ -566,7 +566,7 @@ def layout():
                PLAIN)
     figure.box(645, 530, 340, "Core box",
                ["FireBeetle 2, DS3231, SEN0253 on its base", "the GNSS on its lid, by the panel",
-                "cell 1 and cell 2: four 18650s each", "CN3065s, MAX17043s, NTCs",
+                "cell 1 and cell 2: four 18650s each", "CN3065s, a MAX17043, a divider",
                 "switches: the pad, the GNSS, the rail"], STATION)
     return figure.save()
 
@@ -1076,29 +1076,27 @@ def power():
     rows = []
     chargers = {2: ("2 × CN3065", ["in parallel: 2 A", "IN and BAT only"]),
                 1: ("CN3065", ["linear charger", "IN and BAT only"])}
-    for number, top, role, bus in ((2, 60, "the rail", "B"), (1, 170, "the core", "A")):
-        thermostat = figure.box(215, top, 190, f"Thermostat {number}", ["KSD9700, 45 °C, NC", f"taped to cell {number}"],
-                                POWER, height=70)
+    for number, top, role, gauge in ((2, 60, "the rail", "a divider to an ADC"), (1, 170, "the core", "MAX17043, bus A")):
         title, lines = chargers[number]
-        charger = figure.box(440, top, 170, title, lines, POWER, height=70)
-        cell = figure.box(645, top, 190, f"Cell {number}: 4 × 18650", [f"{role}: 30–44 Wh", f"NTC; MAX17043, bus {bus}"],
+        charger = figure.box(240, top, 170, title, lines, POWER, height=70)
+        cell = figure.box(470, top, 190, f"Cell {number}: 4 × 18650", [f"{role}: 30–44 Wh", gauge],
                           POWER, height=70)
-        figure.line([thermostat["right"], charger["left"]], POWER[1], arrow_end=True)
         figure.line([charger["right"], cell["left"]], POWER[1], arrow_end=True)
-        rows.append((thermostat, cell))
-    # The panel feeds both chargers, each through its own thermostat.
+        rows.append((charger, cell))
+    # The panel feeds the chargers straight: they have no temperature input.
     figure.line([solar["right"], (192, 150)], POWER[1])
     figure.line([(192, 95), (192, 205)], POWER[1])
     figure.line([(192, 95), rows[0][0]["left"]], POWER[1], arrow_end=True)
     figure.line([(192, 205), rows[1][0]["left"]], POWER[1], arrow_end=True)
-    figure.text(20, 268, "each thermostat opens above 45 °C and closes near 35 °C: it works if the firmware hangs",
-                12, colour=POWER[1])
+    figure.text(20, 268, "no temperature cut-off: the packs charge in any heat", 12,
+                colour=POWER[1])
 
     # Cell 2, on top, feeds the switched rail down the right; cell 1 feeds the core
     # and the pad from below. The two lines never cross.
     core_bus_y = 300
     core_cell = rows[1][1]
-    figure.line([core_cell["bottom"], (core_cell["bottom"][0], core_bus_y), (445, core_bus_y)], POWER[1], width=2.4)
+    figure.line([core_cell["bottom"], (core_cell["bottom"][0], core_bus_y)], POWER[1], width=2.4)
+    figure.line([(445, core_bus_y), (690, core_bus_y)], POWER[1], width=2.4)
     figure.line([rows[0][1]["right"], (955, 95), (955, 330)], POWER[1], width=2.4, arrow_end=True)
     regulator = figure.box(340, 330, 210, "3.3 V regulator", ["on the pad, behind", "a switch: off at reset"], POWER)
     boost = figure.box(580, 330, 220, "Straight from cell 1", ["into the FireBeetle's VCC", "a 5 V boost in reserve"], POWER)

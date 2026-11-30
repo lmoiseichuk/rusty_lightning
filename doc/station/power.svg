@@ -6,47 +6,36 @@
 <text x="32.0" y="137.0" font-size="14" font-weight="bold" text-anchor="start" fill="#c05621">Solar panel</text>
 <text x="32.0" y="155.0" font-size="12" text-anchor="start" fill="#1f2933">5–6 V</text>
 <text x="32.0" y="173.0" font-size="12" text-anchor="start" fill="#1f2933">on the core box's lid</text>
-<rect x="215.0" y="60.0" width="190.0" height="70.0" rx="8" fill="#fde8e1" stroke="#c05621" stroke-width="1.6"/>
-<text x="227.0" y="82.0" font-size="14" font-weight="bold" text-anchor="start" fill="#c05621">Thermostat 2</text>
-<text x="227.0" y="100.0" font-size="12" text-anchor="start" fill="#1f2933">KSD9700, 45 °C, NC</text>
-<text x="227.0" y="118.0" font-size="12" text-anchor="start" fill="#1f2933">taped to cell 2</text>
-<rect x="440.0" y="60.0" width="170.0" height="70.0" rx="8" fill="#fde8e1" stroke="#c05621" stroke-width="1.6"/>
-<text x="452.0" y="82.0" font-size="14" font-weight="bold" text-anchor="start" fill="#c05621">2 × CN3065</text>
-<text x="452.0" y="100.0" font-size="12" text-anchor="start" fill="#1f2933">in parallel: 2 A</text>
-<text x="452.0" y="118.0" font-size="12" text-anchor="start" fill="#1f2933">IN and BAT only</text>
-<rect x="645.0" y="60.0" width="190.0" height="70.0" rx="8" fill="#fde8e1" stroke="#c05621" stroke-width="1.6"/>
-<text x="657.0" y="82.0" font-size="14" font-weight="bold" text-anchor="start" fill="#c05621">Cell 2: 4 × 18650</text>
-<text x="657.0" y="100.0" font-size="12" text-anchor="start" fill="#1f2933">the rail: 30–44 Wh</text>
-<text x="657.0" y="118.0" font-size="12" text-anchor="start" fill="#1f2933">NTC; MAX17043, bus B</text>
-<polyline points="405.0,95.0 440.0,95.0" fill="none" stroke="#c05621" stroke-width="1.6" stroke-linejoin="round"/>
-<polygon points="440.0,95.0 430.0,90.5 430.0,99.5" fill="#c05621"/>
-<polyline points="610.0,95.0 645.0,95.0" fill="none" stroke="#c05621" stroke-width="1.6" stroke-linejoin="round"/>
-<polygon points="645.0,95.0 635.0,90.5 635.0,99.5" fill="#c05621"/>
-<rect x="215.0" y="170.0" width="190.0" height="70.0" rx="8" fill="#fde8e1" stroke="#c05621" stroke-width="1.6"/>
-<text x="227.0" y="192.0" font-size="14" font-weight="bold" text-anchor="start" fill="#c05621">Thermostat 1</text>
-<text x="227.0" y="210.0" font-size="12" text-anchor="start" fill="#1f2933">KSD9700, 45 °C, NC</text>
-<text x="227.0" y="228.0" font-size="12" text-anchor="start" fill="#1f2933">taped to cell 1</text>
-<rect x="440.0" y="170.0" width="170.0" height="70.0" rx="8" fill="#fde8e1" stroke="#c05621" stroke-width="1.6"/>
-<text x="452.0" y="192.0" font-size="14" font-weight="bold" text-anchor="start" fill="#c05621">CN3065</text>
-<text x="452.0" y="210.0" font-size="12" text-anchor="start" fill="#1f2933">linear charger</text>
-<text x="452.0" y="228.0" font-size="12" text-anchor="start" fill="#1f2933">IN and BAT only</text>
-<rect x="645.0" y="170.0" width="190.0" height="70.0" rx="8" fill="#fde8e1" stroke="#c05621" stroke-width="1.6"/>
-<text x="657.0" y="192.0" font-size="14" font-weight="bold" text-anchor="start" fill="#c05621">Cell 1: 4 × 18650</text>
-<text x="657.0" y="210.0" font-size="12" text-anchor="start" fill="#1f2933">the core: 30–44 Wh</text>
-<text x="657.0" y="228.0" font-size="12" text-anchor="start" fill="#1f2933">NTC; MAX17043, bus A</text>
-<polyline points="405.0,205.0 440.0,205.0" fill="none" stroke="#c05621" stroke-width="1.6" stroke-linejoin="round"/>
-<polygon points="440.0,205.0 430.0,200.5 430.0,209.5" fill="#c05621"/>
-<polyline points="610.0,205.0 645.0,205.0" fill="none" stroke="#c05621" stroke-width="1.6" stroke-linejoin="round"/>
-<polygon points="645.0,205.0 635.0,200.5 635.0,209.5" fill="#c05621"/>
+<rect x="240.0" y="60.0" width="170.0" height="70.0" rx="8" fill="#fde8e1" stroke="#c05621" stroke-width="1.6"/>
+<text x="252.0" y="82.0" font-size="14" font-weight="bold" text-anchor="start" fill="#c05621">2 × CN3065</text>
+<text x="252.0" y="100.0" font-size="12" text-anchor="start" fill="#1f2933">in parallel: 2 A</text>
+<text x="252.0" y="118.0" font-size="12" text-anchor="start" fill="#1f2933">IN and BAT only</text>
+<rect x="470.0" y="60.0" width="190.0" height="70.0" rx="8" fill="#fde8e1" stroke="#c05621" stroke-width="1.6"/>
+<text x="482.0" y="82.0" font-size="14" font-weight="bold" text-anchor="start" fill="#c05621">Cell 2: 4 × 18650</text>
+<text x="482.0" y="100.0" font-size="12" text-anchor="start" fill="#1f2933">the rail: 30–44 Wh</text>
+<text x="482.0" y="118.0" font-size="12" text-anchor="start" fill="#1f2933">a divider to an ADC</text>
+<polyline points="410.0,95.0 470.0,95.0" fill="none" stroke="#c05621" stroke-width="1.6" stroke-linejoin="round"/>
+<polygon points="470.0,95.0 460.0,90.5 460.0,99.5" fill="#c05621"/>
+<rect x="240.0" y="170.0" width="170.0" height="70.0" rx="8" fill="#fde8e1" stroke="#c05621" stroke-width="1.6"/>
+<text x="252.0" y="192.0" font-size="14" font-weight="bold" text-anchor="start" fill="#c05621">CN3065</text>
+<text x="252.0" y="210.0" font-size="12" text-anchor="start" fill="#1f2933">linear charger</text>
+<text x="252.0" y="228.0" font-size="12" text-anchor="start" fill="#1f2933">IN and BAT only</text>
+<rect x="470.0" y="170.0" width="190.0" height="70.0" rx="8" fill="#fde8e1" stroke="#c05621" stroke-width="1.6"/>
+<text x="482.0" y="192.0" font-size="14" font-weight="bold" text-anchor="start" fill="#c05621">Cell 1: 4 × 18650</text>
+<text x="482.0" y="210.0" font-size="12" text-anchor="start" fill="#1f2933">the core: 30–44 Wh</text>
+<text x="482.0" y="228.0" font-size="12" text-anchor="start" fill="#1f2933">MAX17043, bus A</text>
+<polyline points="410.0,205.0 470.0,205.0" fill="none" stroke="#c05621" stroke-width="1.6" stroke-linejoin="round"/>
+<polygon points="470.0,205.0 460.0,200.5 460.0,209.5" fill="#c05621"/>
 <polyline points="170.0,150.0 192.0,150.0" fill="none" stroke="#c05621" stroke-width="1.6" stroke-linejoin="round"/>
 <polyline points="192.0,95.0 192.0,205.0" fill="none" stroke="#c05621" stroke-width="1.6" stroke-linejoin="round"/>
-<polyline points="192.0,95.0 215.0,95.0" fill="none" stroke="#c05621" stroke-width="1.6" stroke-linejoin="round"/>
-<polygon points="215.0,95.0 205.0,90.5 205.0,99.5" fill="#c05621"/>
-<polyline points="192.0,205.0 215.0,205.0" fill="none" stroke="#c05621" stroke-width="1.6" stroke-linejoin="round"/>
-<polygon points="215.0,205.0 205.0,200.5 205.0,209.5" fill="#c05621"/>
-<text x="20.0" y="268.0" font-size="12" text-anchor="start" fill="#c05621">each thermostat opens above 45 °C and closes near 35 °C: it works if the firmware hangs</text>
-<polyline points="740.0,240.0 740.0,300.0 445.0,300.0" fill="none" stroke="#c05621" stroke-width="2.4" stroke-linejoin="round"/>
-<polyline points="835.0,95.0 955.0,95.0 955.0,330.0" fill="none" stroke="#c05621" stroke-width="2.4" stroke-linejoin="round"/>
+<polyline points="192.0,95.0 240.0,95.0" fill="none" stroke="#c05621" stroke-width="1.6" stroke-linejoin="round"/>
+<polygon points="240.0,95.0 230.0,90.5 230.0,99.5" fill="#c05621"/>
+<polyline points="192.0,205.0 240.0,205.0" fill="none" stroke="#c05621" stroke-width="1.6" stroke-linejoin="round"/>
+<polygon points="240.0,205.0 230.0,200.5 230.0,209.5" fill="#c05621"/>
+<text x="20.0" y="268.0" font-size="12" text-anchor="start" fill="#c05621">no temperature cut-off: the packs charge in any heat</text>
+<polyline points="565.0,240.0 565.0,300.0" fill="none" stroke="#c05621" stroke-width="2.4" stroke-linejoin="round"/>
+<polyline points="445.0,300.0 690.0,300.0" fill="none" stroke="#c05621" stroke-width="2.4" stroke-linejoin="round"/>
+<polyline points="660.0,95.0 955.0,95.0 955.0,330.0" fill="none" stroke="#c05621" stroke-width="2.4" stroke-linejoin="round"/>
 <polygon points="955.0,330.0 959.5,320.0 950.5,320.0" fill="#c05621"/>
 <rect x="340.0" y="330.0" width="210.0" height="70.0" rx="8" fill="#fde8e1" stroke="#c05621" stroke-width="1.6"/>
 <text x="352.0" y="352.0" font-size="14" font-weight="bold" text-anchor="start" fill="#c05621">3.3 V regulator</text>

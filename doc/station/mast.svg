@@ -46,7 +46,7 @@
 <text x="450.0" y="366.0" font-size="12" text-anchor="middle" fill="#1f2933" stroke="#ffffff" stroke-width="3" paint-order="stroke">SCL</text>
 <polyline points="250.0,380.0 650.0,380.0" fill="none" stroke="#52606d" stroke-width="1.8" stroke-linejoin="round"/>
 <text x="450.0" y="384.0" font-size="12" text-anchor="middle" fill="#1f2933" stroke="#ffffff" stroke-width="3" paint-order="stroke">GND</text>
-<text x="240.0" y="366.0" font-size="12" text-anchor="end" fill="#1f2933">bus B; cell 2's gauge</text>
+<text x="240.0" y="366.0" font-size="12" text-anchor="end" fill="#1f2933">bus B, from the P4</text>
 <text x="660.0" y="366.0" font-size="12" text-anchor="start" fill="#1f2933">the PCA9548A, the pigtail</text>
 <polyline points="250.0,398.0 650.0,398.0" fill="none" stroke="#52606d" stroke-width="1.8" stroke-linejoin="round" stroke-dasharray="6 4"/>
 <text x="450.0" y="402.0" font-size="12" text-anchor="middle" fill="#1f2933" stroke="#ffffff" stroke-width="3" paint-order="stroke">spare</text>

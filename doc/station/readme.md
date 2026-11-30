@@ -39,8 +39,8 @@ the screen and the log, and talks to the station over Wi-Fi.
 
 **The layout.**
 - **The core box** sits on the roof. It holds the FireBeetle, the DS3231, the
-  SEN0253 on its base, both packs with their chargers, gauges, NTCs and
-  thermostats, and three switches: the pad's, the GNSS's and the rail's. The
+  SEN0253 on its base, both packs with their chargers, cell 1's gauge, and three
+  switches: the pad's, the GNSS's and the rail's. The
   GNSS sits on its lid beside the solar panel, which shades the packs.
 - **A 50 cm mast**, a fiberglass or plastic tube, rises from the core box. Two
   sheathed cables run inside it, in at least 16 mm of bore: ½-inch schedule 40
@@ -110,8 +110,8 @@ the radio. It sits in the core box, 50 cm below everything that listens.
 
 | FireBeetle 2 resource | Used for |
 | --- | --- |
-| I2C bus A at 200 kHz, in the core box | cell 1's MAX17043 (0x36), DS3231 (0x68), and the SEN0253: its BNO055 (0x28) and BMP280 (0x76). The BNO055 stretches the clock, and nothing else here minds waiting; the bus's timeout outlasts the stretch |
-| I2C bus B at 200 kHz, up the mast | the PCA9548A switch (0x70): the four SEN0290s on channels 0–3, all at 0x03, and the four flash boxes on channels 4–7, all at 0x10. On bus B's own wiring: the SHT45 (0x44) on the pigtail, and cell 2's MAX17043 (0x36) in the core box |
+| I2C bus A at 200 kHz: the core box | cell 1's MAX17043 (0x36), the DS3231 (0x68), and the SEN0253's BNO055 (0x28) and BMP280 (0x76). The BNO055 stretches the clock; the BMP280, read about 167 times a second, never does, and the rest are read now and then |
+| I2C bus B at 200 kHz: the pad, up the mast | the PCA9548A switch (0x70): the four SEN0290s on channels 0–3, all at 0x03, and the four flash boxes on channels 4–7, all at 0x10; the SHT45 (0x44) on the pigtail. Nothing in the core box |
 | 4 GPIOs | one IRQ per SEN0290 |
 | 1 GPIO | the switched rail: the four lanes |
 | 1 GPIO | the pad's supply: off at reset, first on at boot |
@@ -120,7 +120,7 @@ the radio. It sits in the core box, 50 cm below everything that listens.
 | 1 GPIO | the BNO055's RST, pulled low and driven high, like the PCA9548A's RESET |
 | 1 GPIO | the DS3231's 1 Hz output, whenever the GNSS has no fix |
 | UART + 1 GPIO | the ATGM336H-5N-31: sentences and PPS |
-| 2 ADC inputs | one NTC per pack |
+| 1 ADC input | cell 2's voltage, through a divider |
 | TF card | 64 GB, one FAT32 volume: the log, recordings and images as files |
 
 **The rail switch's pin** comes up floating, away from the strapping, JTAG, USB
@@ -139,9 +139,12 @@ SDA's data spreads energy around 500 kHz at either rate. So it is a hypothesis
 to test: phase 4 measures the disturber rate with the boxes polled against idle,
 at 100 against 200 kHz.
 
-**The pull-ups.** None on the modules.
+**The pull-ups.**
 - **Bus A** stays in the core box, where every chip on it is always powered, so
-  its pair, about 4.7 kΩ, sits on the FireBeetle's 3.3 V.
+  the modules' own pull-ups can stay: the SEN0253's 10 kΩ pair, to its VCC on
+  the FireBeetle's 3.3 V, and the DS3231 module's if it has one. A pair of about
+  4.7 kΩ goes beside them only if the rise is too slow.
+- **None on the pad's modules.**
 - **Bus B's pair sits on the pad's switched 3.3 V,** about 4.7 kΩ. A pull-up
   on an always-on supply would hold a cut pad near 2 V through SDA, SCL and its
   chips' protection diodes. A cut supply must reach 0 V.
@@ -155,9 +158,11 @@ at 100 against 200 kHz.
   3 mA. Phase 2 checks the rises on a scope; the fallback is 100 kHz.
 
 **Time.** The GNSS stays on all the time, and the ATGM336H-5N-31's PPS
-disciplines the P4's clock. Without a fix, the DS3231 (±2 ppm, about 0.17 s a
-day, approx.) keeps the second through its 1 Hz output, and the date in its
-registers; it also covers indoor testing, a power loss and a cold start. Each flash box gets station time in two steps
+disciplines the P4's clock. Without a fix, the DS3231 (±2 ppm, ±3.5 ppm above
+40 °C: about 0.2–0.3 s a day, approx.) keeps the second through its 1 Hz output,
+open-drain with a pull-up, and the date in its registers on the module's backup
+cell; it also covers indoor testing, a power loss and a cold start. A module
+that trickle-charges its backup cell must not carry a CR2032. Each flash box gets station time in two steps
 over its own lane: a "mark", which the FireBeetle timestamps in its
 transaction-complete interrupt and the box in its receive interrupt, then
 "that mark was at t". The box's handler sits in IRAM, so a flash write
@@ -171,9 +176,10 @@ call, which every chip on bus B would also hear.
 ![The power chain, from the solar panel to the loads](power.svg)
 
 One 5–6 V panel, on the core box's lid, feeds the CN3065 chargers. Each supply
-has its own pack of four 18650s in parallel, 8–12 Ah (about 30–44 Wh), with its
-own MAX17043 across it, before anything converts its voltage. Electrically each
-pack is one cell, so the text calls them cell 1 and cell 2. Two packs rather
+has its own pack of four 18650s in parallel, 8–12 Ah (about 30–44 Wh). Cell 1
+has a MAX17043 across it, and cell 2 a divider into one of the P4's ADC inputs,
+both ahead of anything that converts its voltage. Electrically each pack is one
+cell, so the text calls them cell 1 and cell 2. Two packs rather
 than one bigger one, so the boxes can never drain the core:
 - **Cell 1, the core.**
   - It feeds the FireBeetle straight into its VCC. DFRobot rates that input at
@@ -196,7 +202,9 @@ than one bigger one, so the boxes can never drain the core:
   - Two CN3065s in parallel charge it: one carries the boxes, and the second
     refills it after dull days twice as fast (see the budget).
   - Below its floor the rail goes off (see Flash boxes).
-  - Its MAX17043 sits on bus B, since both gauges are fixed at 0x36.
+  - Its voltage comes through a divider, about 2 × 1 MΩ with 100 nF, into a P4
+    ADC input. A second MAX17043 would need bus A's 0x36, which cell 1's holds,
+    and the voltage is all cell 2's floor needs.
 - **The pad's switch is for resets, not for saving power.**
   - **It stays on once up.** All four SEN0290s together draw about 0.3 mA.
   - **Off at reset, like the others.** It is the rail's circuit, gate pulled
@@ -205,9 +213,8 @@ than one bigger one, so the boxes can never drain the core:
   - **A SEN0290 that stops answering.** The firmware sends the chip's own reset
     command over I2C (PRESET_DEFAULT). If that fails, it cuts the pad for a
     few seconds, then re-tunes all four.
-  - **Never leave it off.** While it is off, the pad's unpowered chips hold bus B
-    down, so cell 2's gauge cannot be read. Bus A, in the core box, carries
-    on.
+  - **While it is off,** the pad's unpowered chips hold bus B down. Nothing in
+    the core box is on bus B, so the core carries on.
   - **The PCA9548A stays in this domain.** Its RESET line already recovers it.
 - **Every switch is off at reset, and every supply really reaches 0 V.**
   - **The GNSS's AO3401A,** on 3.3 V, has a pull-up on its gate, so it too is
@@ -219,9 +226,11 @@ than one bigger one, so the boxes can never drain the core:
   - **Nothing feeds a dead chip:** the PCA9548A's channels are off and the
     GNSS's UART pins are inputs whenever their power is.
   - **The SEN0253 is not switched, but its BNO055 is held in reset** by its RST
-    line, pulled low until the firmware drives it high. So every P4 reset
+    pad, pulled low through about 2.2 kΩ, which beats the board's own 10 kΩ
+    pull-up (about 1.5 mA while the firmware holds it high). So every P4 reset
     resets it too, and a BNO055 holding bus A's clock cannot outlive one. The
-    BMP280 beside it takes its soft-reset command.
+    BMP280 has no reset pin: at every boot bus A is clocked free, nine SCL
+    clocks and a STOP, and the BMP280 takes its soft-reset command.
 - **The GNSS sits on the core box's lid**, beside the panel, on the FireBeetle's
   3.3 V from cell 1 through its own switch. Its antenna goes at the lid's far end
   from the FireBeetle's, and loses a little sky to the mast and the pad.
@@ -237,13 +246,14 @@ than one bigger one, so the boxes can never drain the core:
 
 The CN3065 is linear, as on the moisture project's relays, so it adds no
 switching noise. The modules bring out only IN and BAT, with no CHRG or DONE,
-so each pack's gauge shows its charging, from the voltage rising. Two cautions
+so each pack's voltage shows its charging, as it rises. Two cautions
 around each:
-- **The thermostat.** The module brings out no TEMP pin, so a 45 °C
-  normally-closed bimetal thermostat (KSD9700 class), taped to its pack and in
-  series with its chargers' input, stops charging when the pack is hot. It is
-  there for the roof's heat, not the pack's size: Li-ion must not be charged
-  above about 45 °C, and a box on a roof in summer sun gets there.
+- **No temperature cut-off.** The modules have no temperature input, so the
+  packs charge whatever their heat. Above about 45 °C, which the core box will
+  pass on summer middays, Li-ion ages faster: a cost accepted, since the cells
+  are cheap to replace and a cut-off would stop the best charging of the storm
+  season. The box's temperature, for the log and an alarm, comes from the
+  SEN0253's BMP280 beside the packs.
 - **The panel's voltage.** A 6 V-class panel reaches about 7 V open-circuit on a
   cold, bright morning with the packs full, above the CN3065's absolute maximum
   of about 6.5 V (approx.; check the datasheet). Pick a panel whose cold
@@ -290,7 +300,7 @@ around each:
 | Wi-Fi reports (DFRobot: 80 mA average, 1050 mA peak, at 5 V) | | seconds per report | measure |
 | 4 × SEN0290, power LEDs removed | 0.28 | 100 % | 0.02 |
 | The rest of the pad's supply: SHT45, PCA9548A, bleed resistor | ~1 | 100 % | ~0.1 |
-| SEN0253: the BNO055 polled all day, the BMP280 free-running | 5–12 (approx.) | 100 % | 0.4–1.1 |
+| SEN0253: the BNO055 polled all day, the BMP280 free-running, its RST pull-down | 5–14 (approx.: DFRobot's 5 has no conditions; measure) | 100 % | 0.4–1.2 |
 | GNSS, from the FireBeetle's 3.3 V, always on | ~30 | 100 % | ~2.7 |
 | The SD card, idle, behind the FireBeetle's regulators | measure | 100 % | about 0.1 per mA |
 | The four flash boxes, on the switched rail, at 80 MHz: the S3, its PSRAM and the front ends | 4 × 25–45 (approx.; measure); the chip alone 22–43 (datasheet) | 100 % | 9–16 |
@@ -320,12 +330,12 @@ a dull day cell 1 gets the whole 1 Wh only while cell 2 is full.
   them. That is about 6.7 Wh a day, most of cell 1's load, and better than
   DFRobot's idle figure (80 mA at 5 V, about 10 Wh). With the SEN0253, the
   pad's supply and the GNSS on all the time, cell 1 carries about
-  9.9–10.6 Wh a day (approx.). Each dull day costs about 8.9–9.6 Wh, so its
+  9.9–10.7 Wh a day (approx.). Each dull day costs about 8.9–9.7 Wh, so its
   30–44 Wh pack rides out about 3–5 of them. The P4 was at 360 MHz and the C6 always on;
   the savings below have not been tried yet.
 - **Cell 2 carries the four boxes all day,** about 9–16 Wh (approx.), against
   its 30–44 Wh: two to five days without sun.
-  - **The station's day:** the core's 9.9–10.6 Wh and the boxes' 9–16, about
+  - **The station's day:** the core's 9.9–10.7 Wh and the boxes' 9–16, about
     19–27 Wh in all, plus up to about 0.2 Wh for each hour the boxes run at
     160 MHz (approx.).
   - **The panel:** at the 5 W panel's estimated 3.4 Wh a watt on a sunny day,
@@ -339,9 +349,8 @@ a dull day cell 1 gets the whole 1 Wh only while cell 2 is full.
     as fast.
   - **The chargers' heat:** a linear charger turns its input's extra voltage
     into heat, about 1.5–2 W at 1 A (approx.). Three of them at full current put
-    up to about 5 W into the core box at midday, beside packs that must stay
-    under 45 °C to charge: mount them on the box's shaded wall, away from the
-    packs.
+    up to about 5 W into the core box at midday: mount them on the box's shaded
+    wall, away from the packs, which age faster in heat.
 
 **Ways to trim the core's share, decided on the bench:**
 1. **A lower idle current.** DFRobot's 80 mA probably includes the C6 idling and
@@ -366,8 +375,8 @@ a dull day cell 1 gets the whole 1 Wh only while cell 2 is full.
        and GPIO0, 3, 45 and 46 are strapping pins. That leaves about 26 free,
        against about 25 the station needs with a card module (approx.).
      - **Its two I2C controllers** carry buses A and B, all the station needs.
-     - **Its NTCs go on ADC1,** GPIO1–10, since ADC2 cannot be used while
-       Wi-Fi runs.
+     - **Cell 2's divider goes on ADC1,** GPIO1–10, since ADC2 cannot be used
+       while Wi-Fi runs.
    - **Option C, the weakest: an ESP32-C6-N16 board** (nanoESP32-C6,
      ESP32-C6-WROOM-1, 30 pins, WROOM antenna).
      - **Its cost:** awake it idles at 14–25 mA (datasheet, 80 MHz, chip only),
@@ -384,7 +393,7 @@ beside the core. The boxes stay on anyway (see Flash boxes), so the supply grows
 to them: the bigger panel, and two chargers for cell 2, above.
 
 **Power LEDs.** Each SEN0290 carries a red power LED drawing 1–2 mA (approx.);
-lift its resistor. The SEN0253's LEDs, if it has them, too. The boxes' Super Minis lose all three of theirs (see Flash boxes).
+lift its resistor. The SEN0253 has none. The boxes' Super Minis lose all three of theirs (see Flash boxes).
 
 **The card.** A 64 GB high-endurance microSD card, the kind sold for dashcams
 and rated to 85 °C, as one FAT32 volume. The log, the thunder recordings,
@@ -396,12 +405,11 @@ damage a cheap card's sectors wherever its own mapping put them.
 
 | Item | Status | Why |
 | --- | --- | --- |
-| FireBeetle 2 and IO shields, SEN0290s, ATGM336H, two CN3065s, two MAX17043s, TEMT6000s, DS3231, SHT45, MS3625s | on hand | the boards |
+| FireBeetle 2 and IO shields, SEN0290s, ATGM336H, two CN3065s, two MAX17043s, TEMT6000s, DS3231, SHT45, MS3625s | on hand | the boards; one MAX17043 is used |
+| Two 1 MΩ resistors and 100 nF | on hand | cell 2's divider into a P4 ADC input |
 | 24 18650 cells, 2–3 Ah each | on hand | two packs of four in parallel, cell 1 and cell 2, 8–12 Ah each; the rest spares, or a bigger pack for cell 2 |
 | A third CN3065 | check stock | cell 2's second charger |
 | ESP32-S3 Super Minis: ESP32-S3FH4R2, 4 MB flash and 2 MB PSRAM in the package, rated to 85 °C | ordered | one per flash box, and spares |
-| Two 45 °C normally-closed bimetal thermostats (KSD9700 class) | on hand | the charge cut-off each CN3065 module cannot give |
-| Two 10 kΩ NTCs | on hand | each pack's temperature, logged |
 | A radiation shield for the SHT45 | on hand | air temperature for the speed of sound, humidity, weather in the log |
 | Cable glands, breathing vents, desiccant, 1 mm stainless mesh | on hand | the core box, the pad and the flash boxes against rain, condensation and animals |
 | Acoustic membranes and fur windscreens | on hand | the microphones in rain and wind |
@@ -417,11 +425,11 @@ damage a cheap card's sectors wherever its own mapping put them.
 | A low-quiescent 3.3 V LDO (HT7333 or ME6211 class) | check stock | the pad's supply |
 | Three bleed resistors, about 10 kΩ | on hand | each switched supply falls to 0 V when cut |
 | A ferrite bead and about 10 µF | check stock | the GNSS's 3.3 V, filtered at the module |
-| A 50 cm fiberglass or plastic tube, a square IP66 box about 25 cm a side, four arms, four flash boxes with two windows and a sky window each | to make | the mast, the pad, the arms and the boxes |
+| The core box, the pad (about 25 cm square), four arms and four flash boxes with two windows and a sky window each | to print, in white ASA with walls about 5 mm thick, a gasket in each lid | the station's boxes and arms |
 | Sheathed 24 AWG copper cable: 4 and 5 cores; 8 and 10 cores | on hand; ordered | up the mast a 10-core and a 4-core; a 4-core along each arm and for the pigtail. Measure each one's outer diameter |
 | A mast tube of at least 16 mm bore: ½-inch schedule 40 PVC, about 15.8 mm | to buy | two cables, a fifth full |
-| SEN0253 (BNO055 and BMP280) | on hand, many | one, in the core box: the house's shake, the thunder's pressure, the box's orientation |
-| I2C pull-ups: about 4.7 kΩ for buses A and B, 2.2 kΩ for each receiver's channel, 1.5 kΩ in each box | on hand | bus A's on the FireBeetle's 3.3 V; bus B's and the receivers' on the pad's switched 3.3 V; each box's on its own; none on the modules |
+| SEN0253 (BNO055 and BMP280) | on hand, many | one, in the core box: the house's shake, the thunder's pressure, the box's tilt. Its 9-pad header comes bare: wires for RST and I2C_ADDR |
+| I2C pull-ups: about 4.7 kΩ for buses A and B, 2.2 kΩ for each receiver's channel, 1.5 kΩ in each box | on hand | bus A's on the FireBeetle's 3.3 V, with the SEN0253's own; bus B's and the receivers' on the pad's switched 3.3 V; each box's on its own; none on the pad's modules |
 | ESP32-S3 N16R8 board, 44 pins, IPEX socket | on hand | option B for the core |
 | TVS arrays, 4 lines each (SRV05-4 class), one per lane, and more for the IRQ and power lines | check stock | where the cables enter the box |
 
@@ -869,9 +877,12 @@ strike happened, and two sensors measure two different things:
 2.9 s per km after the flash, at the speed the SHT45's temperature gives (see
 Sound).
 - **Read the peak only inside that window,** a few seconds either side. The
-  peak then belongs to that strike, not to a door, a truck or a gust.
+  peak then belongs to that strike, not to a door, a truck or a gust, once it
+  clears the sensors' own noise peaks for a window that long: about 6 mg on the
+  BNO055 and 11 Pa on the BMP280 over 6 s (derived from the datasheets).
 - **The arrival time is itself a distance:** flash-to-bang, independent of the
-  AS3935's estimate.
+  AS3935's estimate, stamped from the raw samples, 4 ms apart on the BNO055 and
+  6 ms on the BMP280, not from the 100 ms peaks.
 
 **Where.** Both are on one SEN0253, a BNO055 and a BMP280, on the core box's
 base and on bus A. Nothing of the kind goes on the pad: the receivers' place
@@ -880,15 +891,26 @@ stays quiet.
 ### The house and the thunder: a SEN0253 in the core box
 
 **The shake: the BNO055's accelerometer.**
-- **How it is read:** in its raw mode, with no fusion, at ±2 g. Its steps are
-  14-bit, about 0.24 mg, with about 150 µg/√Hz of noise (datasheet). A felt shake starts at roughly 5–10 mg (approx.).
-- **Why bus A:** it has no FIFO, so it is polled about 250 times a second, all
-  day, and it stretches the I2C clock on every read. That is known trouble on
-  the ESP32's I2C, and on bus B it would keep the receivers and the boxes
-  waiting. Bus A stays in the core box with only the DS3231 and cell 1's gauge,
-  read now and then, which can wait. Its timeout must outlast the stretch.
-- **Its supply and reset:** the FireBeetle's 3.3 V, and its RST on a GPIO,
-  pulled low and driven high, so every P4 reset resets it too.
+- **How it is read:** accelerometer only, with no fusion, at ±2 g and a 125 Hz
+  bandwidth, so a new sample comes every 4 ms. It reads in 1 mg steps, with
+  about 150 µg/√Hz of noise (datasheet): about 1.7 mg RMS, with peaks near
+  4 mg in each 100 ms and 6 mg in 6 s. A felt shake starts at roughly 5–10 mg
+  (approx.), so 5 mg sits at that floor and 10 mg clears it. If the house's
+  shake is slow, a 31.25 Hz bandwidth halves the floor.
+- **Why bus A:** it has no FIFO, and the firmware it ships with has no
+  data-ready line, so it is polled about 250 times a second, all day. It also
+  stretches the I2C clock, for how long its datasheet does not say, and on
+  bus B that would keep the receivers and the boxes waiting. On bus A the
+  BMP280 beside it, read about 167 times a second, never stretches, and the
+  DS3231 and cell 1's gauge are read now and then. The bus's timeout is set
+  from the longest stretch measured on the bench; on a timeout the firmware
+  clocks the bus free and pulses the BNO055's RST.
+- **Its supply and reset:** the FireBeetle's 3.3 V into its VCC, which its own
+  LP5907 regulator passes through, and its RST pad on a GPIO, pulled low
+  through about 2.2 kΩ and driven high, so every P4 reset resets it too.
+- **Its address:** tie the I2C_ADDR pad to ground. The board's 10 kΩ pull-down
+  only just beats the chip's own pull-up, and 0x28 needs a firm low. RST and
+  I2C_ADDR are on the board's 9-pad header, which comes bare.
 - **Where:** on the core box's base, where the box is fixed to the roof's
   structure. Not on the lid, where the solar panel catches the wind.
 - **The wind and rain floor:** measure it before trusting a small peak.
@@ -896,18 +918,25 @@ stays quiet.
 **The pressure: the BMP280.** The thunder's energy is mostly low-frequency and
 infrasound, which an electret microphone loses and a pressure sensor catches.
 Close thunder brings tens of pascals (approx.).
-- **Its settings:** normal mode, pressure oversampling x1, the IIR filter off,
-  0.5 ms standby: about 150 samples a second, free-running, with a few pascals
-  of noise. That is plenty, since nothing here needs laboratory precision.
+- **Its settings:** normal mode, pressure and temperature oversampling x1, the
+  IIR filter off, 0.5 ms standby: about 167 samples a second, free-running, with
+  3.3 Pa RMS of noise (datasheet), its peaks near 7 Pa in each 100 ms. At that
+  rate it sees up to about 80 Hz, and louder sound above that folds in. That is
+  plenty for close thunder. For weaker waves its own filter at coefficient 4
+  cuts the noise to 1.2 Pa and still reaches 75 % of a step in about 30 ms.
 - **It needs a wind shield,** porous foam over a vented port in the core box,
   or gusts swamp it.
-- **The alternative:** a SEN0516 (ICP-10111, about 1.6 Pa, approx.), if
-  distant thunder ever matters.
+- **If distant thunder ever matters:** first the BMP280's own filter, or x8
+  oversampling (1.6 Pa at 50 samples a second, datasheet), and only then a
+  SEN0516 (ICP-10111).
 
-**The box's orientation, once a minute,** from the same BNO055: an alarm if a
-storm shifts the core box.
+**The box's tilt, once a minute,** from the same BNO055's gravity vector,
+averaged over a second and compared at a matching temperature, since its offset
+drifts up to 3.5 mg/K (datasheet): an alarm if a storm tilts the core box by
+more than a few degrees.
 
-**What is kept from both:** the peak of each 100 ms. A minute of that is 600
+**What is kept from both:** the peak of each 100 ms of the deviation from a
+running mean, with the time of the sample that held it. A minute of that is 600
 numbers per channel, enough to hold the window around every strike.
 
 ### Indoors first
@@ -961,12 +990,13 @@ over Wi-Fi in seconds; updates still wait for a storm-free day.
   - the panel acknowledges a report.
   - the loop has run 5 minutes under the watchdog.
 - **One reset resets everything.** Every boot starts with all three supplies
-  off and the BNO055 in reset, and brings them up in order:
+  off, the BNO055 in reset and bus A clocked free, and brings them up in order:
   1. the pad: the PCA9548A comes out of reset with every channel off; the
      SEN0290s, each on its own channel, calibrate and tune one at a time; then
      the SHT45;
   2. the SEN0253: its BNO055 released from reset, about 650 ms to boot
-     (approx.), then into its raw mode; the BMP280 started free-running;
+     (typical, datasheet; no maximum, so it is given about 2 s), then into its
+     raw mode; the BMP280 soft-reset, then started free-running;
   3. the GNSS;
   4. the rail, unless cell 2 is below its floor, with its lanes enabled one at
      a time and each box checked.
@@ -984,8 +1014,9 @@ over Wi-Fi in seconds; updates still wait for a storm-free day.
   cell 2 down is switched off and reported.
 - **The pad.** A SEN0290 that stops answering gets its reset command over
   I2C, then a few seconds with the pad's supply cut, then a re-tune. A
-  station that keeps misbehaving is simply rebooted: every boot is a cold start
-  for everything upstairs.
+  station that keeps misbehaving is simply rebooted: every boot power-cycles the
+  pad, the GNSS and the rail, and resets the BNO055 and the BMP280; the DS3231
+  and cell 1's gauge run on.
 - **Its own transmits.** Mark any AS3935 interrupt within about 10 ms of a Wi-Fi
   transmit as `own`. Measure first: one report a second for 10 minutes against a
   quiet baseline.
@@ -1001,20 +1032,23 @@ over Wi-Fi in seconds; updates still wait for a storm-free day.
   costs the station.
 - **Plastic near the antennas.** Aluminium's skin depth at 500 kHz is 0.12 mm: a
   metal box blinds the SEN0290s.
-- **Heat.** White ASA boxes resist sun and UV, but a roof surface in summer
-  sun reaches 60–70 °C (approx.).
+- **Heat.** Every box is printed in white ASA with walls about 5 mm thick: the
+  white sends back most of the sun, ASA stands its UV, and the walls slow the
+  heating by roughly half an hour (approx.). Through a long hot afternoon the
+  inside still settles near the shell's own temperature, with the chargers'
+  heat on top, so the white, the panel's shade and a shaded vent do most of the
+  work. A roof surface in summer sun reaches 60–70 °C (approx.).
   - The panel on the core box's lid shades both packs; give them airflow.
   - The chargers add up to about 5 W of their own at midday (see the budget).
-  - Each pack's bimetal thermostat breaks its chargers' input above 45 °C and
-    closes again near 35 °C. It is passive, so it works even if the firmware
-    hangs.
-  - The two 10 kΩ NTCs, one on each pack, go to FireBeetle ADC inputs for
-    logging and a firmware alarm.
+  - The packs charge in any heat, and age faster above about 45 °C (see the
+    power chain).
+  - The box's temperature comes from the SEN0253's BMP280, for the log and a
+    firmware alarm; the SHT45 gives the air outside.
   - The MCU's die temperature runs hotter and lags, so it serves for logging
     only.
   - Discharge is fine to 60 °C. LiFePO4 copes better, for a later version.
-- **Water and animals.** IP66 boxes for the core and the pad, cable glands,
-  drip loops, a breathing vent and desiccant in each; the flash boxes have
+- **Water and animals.** A gasket in each printed lid, cable glands, drip
+  loops, a breathing vent and desiccant in every box; the flash boxes have
   sealed windows; 1 mm stainless mesh over every opening against ants, wasps, frogs
   and lizards. A spider web over a TEMT6000 triggers it at night.
 - **Storm winds.** Through-bolt everything, or plan to take it down before a
@@ -1036,7 +1070,7 @@ ground network such as Blitzortung, or ears with times noted.
 | --- | --- | --- |
 | 0. Roof survey | a C3 with one SEN0290 on a cell at the roof spot for 30 minutes; Wi-Fi from the roof spot to the panel | under 0.1 disturbers a second, 30 times under the 3.1 measured indoors on the cell; the link delivers every frame |
 | 1. Does it hear outside | the FireBeetle 2 with one SEN0290, the DS3231, the card and the cell; reports over Wi-Fi; the FireBeetle alone beside one SEN0290, idling | one storm with at least 50 GLM flashes within 20 km: at least 50 % detected (indoors: a tenth at best), unmatched strikes at most 20 % of detections |
-| 2. Self-powered on the roof | solar panel, three CN3065s, the two packs and their MAX17043s, SHT45, the rail switch, the ATGM336H on its own switch; two OTA slots with rollback, safe mode, the console over Wi-Fi; the log on the card | no rise in disturbers with the FireBeetle running in the core box; a Wi-Fi connect at a 3.3 V cell without a brownout; net charge at least zero on each pack over 7 days with 2 dull ones; each pack under 45 °C while charging; 14 days without an unplanned reset; an image that never confirms rolls back; 20 power cuts while writing: no undetected corruption; bus B's rise time on a scope |
+| 2. Self-powered on the roof | solar panel, three CN3065s, the two packs, cell 1's MAX17043 and cell 2's divider, SHT45, the rail switch, the ATGM336H on its own switch; two OTA slots with rollback, safe mode, the console over Wi-Fi; the log on the card | no rise in disturbers with the FireBeetle running in the core box; a Wi-Fi connect at a 3.3 V cell without a brownout; net charge at least zero on each pack over 7 days with 2 dull ones; the core box's temperature while charging, logged; 14 days without an unplanned reset; an image that never confirms rolls back; 20 power cuts while writing: no undetected corruption; bus B's rise time on a scope |
 | 3. Four receivers | three more SEN0290s, each on its own PCA9548A channel, rods at 45° steps | misses spread evenly across bearings; the energy-ratio bearing's error against GLM reported |
 | 4. One flash box | a Super Mini with two looks, each a BPW34 and its op-amp, a sky TEMT6000, a MAX4466 and an MS3625, on one lane of the switched rail; time marks; OTA over I2C | time-mark error measured; the dark test passed; at night at least 50 % of GLM flashes within 20 km seen by light, under 1 false trigger an hour; thunder onsets for at least 50 % of strikes under 10 km; the disturber rate with the box polled against idle, at 100 against 200 kHz, with the box 10, 20 and 30 cm from a SEN0290; a lane's rise time on a scope; 3V3 at cell 2's floor through a flash write |
 | 5. All four boxes | the other three, every look calibrated with a strobe; thunder's direction from all four | night bearings within ±20° of GLM; thunder's directions for strikes under 5 km set against GLM's |
@@ -1090,7 +1124,7 @@ before it:
 - [ ] **Thunder's direction.** How well do four microphones 50–70 cm apart time
   a real strike, in wind? One close storm answers it.
 - [ ] **The chargers' heat.** How hot does the core box get at midday with three
-  CN3065s at full current, and do the thermostats then stop the charging?
+  CN3065s at full current?
 - [ ] **The radio.** ESP-NOW, as the relays use, or Wi-Fi for the link?
 - [ ] **Strobe calibration.** Calibrate the eight looks once at known bearings,
   on a turntable or across the yard?
@@ -1152,6 +1186,16 @@ new reason.
 **The core box and the mast**
 - **Two 5000 mAh cells,** one per supply: two packs of four 18650s instead, from
   cells on hand.
+- **A MAX17043 on each pack.** Both are fixed at 0x36, so the second would have
+  to sit on the pad's bus, where the pad's switch would blind it. Cell 2's
+  voltage comes through a divider instead, which is all its floor needs.
+- **A thermostat on each pack,** a 45 °C bimetal switch (KSD9700) in the
+  panel's line, since the chargers have no temperature input. It would stop
+  charging on the hottest middays, the best sun of the storm season. The packs
+  age faster in the heat instead, and the cells are cheap to replace.
+- **An NTC on each pack.** With no cut-off to drive it would only log, and the
+  SEN0253's BMP280 and BNO055 in the same box, the P4's own sensor and the
+  SHT45 outside already give the temperatures.
 - **The GNSS switched on only for storms and a daily fix.** It stays on: one
   thing less to switch and time, and its PPS is always there.
 - **The GNSS on the pad,** with a 5-core cable of its own up the mast. It sits
@@ -1164,9 +1208,9 @@ new reason.
   times a second, with a processor of its own, would work beside the plate.
   Weighed against the QMI8658C before that: the LSM6DSO32, quieter but kept for another
   project; the MPU-6050, noisier, and only one on hand; the ADXL345, whose
-  3.9 mg steps are too coarse.
+  3.9 mg steps are too coarse beside the BNO055's 1 mg.
 - **A QMI8658C beside the core box's SEN0253.** It is no quieter, 200 µg/√Hz
-  against the BNO055's 150 (datasheets), so it would add a driver, not a
+  against the BNO055's 150 typical, 190 maximum (datasheets), so it would add a driver, not a
   smaller shake. It comes back only if a storm shows the BNO055 missing shakes
   that were felt.
 - **An ESP32-C3 Pro on a UART, as a fallback radio.** The FireBeetle's own C6
@@ -1213,6 +1257,8 @@ The storm figures come from NOAA's GOES-19 GLM data (public bucket
 - [Vishay TEMT6000X01 datasheet](https://www.vishay.com/docs/81579/temt6000.pdf)
 - [INMP441 data sheet (InvenSense)](https://www.farnell.com/datasheets/1824785.pdf)
 - [BNO055 data sheet (Bosch Sensortec)](https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bno055-ds000.pdf)
+- [BMP280 data sheet (Bosch Sensortec)](https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bmp280-ds001.pdf)
+- [Gravity: 10 DOF IMU AHRS BNO055 + BMP280, SEN0253 (DFRobot wiki), with its schematic](https://wiki.dfrobot.com/sen0253)
 - [QMI8658C datasheet (QST)](https://files.waveshare.com/upload/5/5f/QMI8658C.pdf)
 - [Research Applications for the GLM Operational Lightning Flash Data Product](https://pmc.ncbi.nlm.nih.gov/articles/PMC6894167/)
 - [Thunder (NWS)](https://www.weather.gov/safety/lightning-science-thunder)
