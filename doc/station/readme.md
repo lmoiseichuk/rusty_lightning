@@ -110,7 +110,7 @@ the radio. It sits in the core box, 50 cm below everything that listens.
 
 | FireBeetle 2 resource | Used for |
 | --- | --- |
-| I2C bus A at 200 kHz: the core box | cell 1's MAX17043 (0x36), the DS3231 (0x68), and the SEN0253's BNO055 (0x28) and BMP280 (0x76). The BNO055 stretches the clock; the BMP280, read about 167 times a second, never does, and the rest are read now and then |
+| I2C bus A at 200 kHz: the core box | cell 1's MAX17043 (0x36), the DS3231 (0x68), and the SEN0253's BNO055 (0x28) and BMP280 (0x76). The BNO055 stretches the clock; the BMP280, read about 167 times a second, never does, and the rest are read now and then. Add the DS3231 module's EEPROM, 0x57, if it carries one |
 | I2C bus B at 200 kHz: the pad, up the mast | the PCA9548A switch (0x70): the four SEN0290s on channels 0–3, all at 0x03, and the four flash boxes on channels 4–7, all at 0x10; the SHT45 (0x44) on the pigtail. Nothing in the core box |
 | 4 GPIOs | one IRQ per SEN0290 |
 | 1 GPIO | the switched rail: the four lanes |
@@ -253,7 +253,9 @@ around each:
   pass on summer middays, Li-ion ages faster: a cost accepted, since the cells
   are cheap to replace and a cut-off would stop the best charging of the storm
   season. The box's temperature, for the log and an alarm, comes from the
-  SEN0253's BMP280 beside the packs.
+  SEN0253's BMP280. It reads its own board, near the packs but not in them,
+  and is accurate only to 65 °C, so it sits away from the chargers and a
+  reading above 65 °C is flagged.
 - **The panel's voltage.** A 6 V-class panel reaches about 7 V open-circuit on a
   cold, bright morning with the packs full, above the CN3065's absolute maximum
   of about 6.5 V (approx.; check the datasheet). Pick a panel whose cold
@@ -373,7 +375,7 @@ a dull day cell 1 gets the whole 1 Wh only while cell 2 is full.
        on 3–4 pins.
      - **Its pins are tight.** The octal PSRAM takes GPIO35–37, USB GPIO19–20,
        and GPIO0, 3, 45 and 46 are strapping pins. That leaves about 26 free,
-       against about 25 the station needs with a card module (approx.).
+       against about 19 the station needs, 22–23 with a card module (approx.).
      - **Its two I2C controllers** carry buses A and B, all the station needs.
      - **Cell 2's divider goes on ADC1,** GPIO1–10, since ADC2 cannot be used
        while Wi-Fi runs.
@@ -541,7 +543,7 @@ It does its own processing; the FireBeetle collects results, never raw signals.
 - **Why.** The AS3935 alone misses too much, and the boxes see what it cannot:
   every flash and bang all around, lightning or not. A jet crashed nearby in
   late October 2026. A fireball and a blast like that would show on the light
-  and sound channels, on the barometer and on the accelerometers, with no
+  and sound channels, on the barometer and on the accelerometer, with no
   AS3935 strike and no GLM flash. A power-line or transformer arc gives a flash,
   a bang and an RF burst. So every event is logged, and which sensors heard it
   says what it was.
@@ -586,8 +588,7 @@ below, and of its two I2S controllers the MS3625 needs one. Its chip, the ESP32-
 **One PCA9548A for the receivers and the boxes.**
 - **The channels.** 0–3 carry the four SEN0290s, all at 0x03; 4–7 the four
   boxes, all at 0x10. The channel is a device's place, and every box carries the
-  same image. Both addresses stay clear of bus B's own chips: 0x36, 0x44, 0x6A
-  and 0x70.
+  same image. Both addresses stay clear of bus B's own chips: 0x44 and 0x70.
 - **Isolation.** A stuck device's channel is switched off alone. While a channel
   is selected, its capacitance does not stay off the bus: the PCA9548A connects
   it straight through, so bus B's own wiring and pull-ups add to the channel's
@@ -910,9 +911,14 @@ stays quiet.
   through about 2.2 kΩ and driven high, so every P4 reset resets it too.
 - **Its address:** tie the I2C_ADDR pad to ground. The board's 10 kΩ pull-down
   only just beats the chip's own pull-up, and 0x28 needs a firm low. RST and
-  I2C_ADDR are on the board's 9-pad header, which comes bare.
+  I2C_ADDR are pads 4 and 6 of the board's 9-pad header, which comes bare. Keep
+  pad 3, NBOOT, clear of solder: low at a reset, it starts the BNO055's boot
+  loader.
 - **Where:** on the core box's base, where the box is fixed to the roof's
-  structure. Not on the lid, where the solar panel catches the wind.
+  structure. Not on the lid, where the solar panel catches the wind. Its two
+  mounting holes are on one edge, so it sits on standoffs with a spacer under
+  the connector end and its wires tied down: the board has to move with the
+  base.
 - **The wind and rain floor:** measure it before trusting a small peak.
 
 **The pressure: the BMP280.** The thunder's energy is mostly low-frequency and
@@ -1069,7 +1075,7 @@ ground network such as Blitzortung, or ears with times noted.
 | Phase | What it adds | Acceptance (proposed) |
 | --- | --- | --- |
 | 0. Roof survey | a C3 with one SEN0290 on a cell at the roof spot for 30 minutes; Wi-Fi from the roof spot to the panel | under 0.1 disturbers a second, 30 times under the 3.1 measured indoors on the cell; the link delivers every frame |
-| 1. Does it hear outside | the FireBeetle 2 with one SEN0290, the DS3231, the card and the cell; reports over Wi-Fi; the FireBeetle alone beside one SEN0290, idling | one storm with at least 50 GLM flashes within 20 km: at least 50 % detected (indoors: a tenth at best), unmatched strikes at most 20 % of detections |
+| 1. Does it hear outside | the FireBeetle 2 with one SEN0290, the DS3231, the card and cell 1's pack; reports over Wi-Fi; the FireBeetle alone beside one SEN0290, idling, then with bus A's reads running, about 417 a second | one storm with at least 50 GLM flashes within 20 km: at least 50 % detected (indoors: a tenth at best), unmatched strikes at most 20 % of detections |
 | 2. Self-powered on the roof | solar panel, three CN3065s, the two packs, cell 1's MAX17043 and cell 2's divider, SHT45, the rail switch, the ATGM336H on its own switch; two OTA slots with rollback, safe mode, the console over Wi-Fi; the log on the card | no rise in disturbers with the FireBeetle running in the core box; a Wi-Fi connect at a 3.3 V cell without a brownout; net charge at least zero on each pack over 7 days with 2 dull ones; the core box's temperature while charging, logged; 14 days without an unplanned reset; an image that never confirms rolls back; 20 power cuts while writing: no undetected corruption; bus B's rise time on a scope |
 | 3. Four receivers | three more SEN0290s, each on its own PCA9548A channel, rods at 45° steps | misses spread evenly across bearings; the energy-ratio bearing's error against GLM reported |
 | 4. One flash box | a Super Mini with two looks, each a BPW34 and its op-amp, a sky TEMT6000, a MAX4466 and an MS3625, on one lane of the switched rail; time marks; OTA over I2C | time-mark error measured; the dark test passed; at night at least 50 % of GLM flashes within 20 km seen by light, under 1 false trigger an hour; thunder onsets for at least 50 % of strikes under 10 km; the disturber rate with the box polled against idle, at 100 against 200 kHz, with the box 10, 20 and 30 cm from a SEN0290; a lane's rise time on a scope; 3V3 at cell 2's floor through a flash write |
@@ -1088,6 +1094,9 @@ before it:
 - ESP-NOW through ESP-Hosted;
 - the FireBeetle on a pack run down to the floor; the boosts' noise against one SEN0290 only if one is needed;
 - the MAX4466 against the 6050 capsules;
+- the DS3231 and MAX17043 modules: their addresses (an EEPROM at 0x57?), a
+  3.3 V supply, the 1 Hz output's pull-up, whether the DS3231 module charges its
+  backup cell, and any pull-ups or LEDs;
 - the card's files with the power pulled mid-write;
 - one flash box on the bench: its peak detectors against a camera flash, its
   time-mark error, the dark test, the rail switching on with cell 2's voltage on
@@ -1107,7 +1116,7 @@ before it:
 - [ ] **Processing at 80 MHz.** Does a box keep up at 80 MHz with six ADC
   channels, I2S, its onset detectors and a recording, or does it need 160?
 - [ ] **Events that are not lightning.** What do a transformer arc, fireworks or
-  a blast look like on light, sound, pressure, the accelerometers and the
+  a blast look like on light, sound, pressure, the accelerometer and the
   AS3935? Each gets its signature in the log.
 - [ ] **The SD card.** Its idle current. The FireBeetle's schematic appears to
   switch the card's supply; check that its data-line pull-ups go off with it.
