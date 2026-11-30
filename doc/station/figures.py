@@ -12,7 +12,10 @@ and a generated one can be checked. Every label is measured with the real font
 (Pillow and DejaVu Sans) and the script refuses to write a picture in which a
 label overflows its box, two labels overlap, or a label leaves the canvas. The
 receiver coverage curves and their worst-case numbers are computed here from
-the rod geometry, and the thunder delays from the speed of sound -- not typed in.
+the rod geometry, the eight looks from the four boxes' axes, a box's faces from
+its lean, the mast's core count from its cable list, and the thunder delays,
+over kilometres and across the four microphones, from the speed of sound -- not
+typed in.
 
 Do not hand-edit the SVGs; the next run overwrites them.
 """
@@ -40,6 +43,9 @@ RADIO = ("#efe7fa", "#6b46c1")
 TIME = ("#e0f4f4", "#2c7a7b")
 HOUSE = ("#f2f4f6", "#7b8794")
 PLAIN = ("#ffffff", "#7b8794")
+# A box's slanted faces, a shade darker than its flat top, and its windows.
+FACE = ("#f3dfa6", "#b7791f")
+WINDOW = "#3e4c59"
 
 _fonts = {}
 
@@ -73,6 +79,23 @@ class Figure:
         self.parts.append(
             f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" rx="{radius}" '
             f'fill="{fill}" stroke="{stroke}" stroke-width="{stroke_width}"{dash}/>'
+        )
+
+    def polygon(self, points, palette, stroke_width=1.6, dashed=False):
+        fill, stroke = palette
+        dash = ' stroke-dasharray="6 4"' if dashed else ""
+        coordinates = " ".join(f"{x:.1f},{y:.1f}" for x, y in points)
+        self.parts.append(
+            f'<polygon points="{coordinates}" fill="{fill}" stroke="{stroke}" '
+            f'stroke-width="{stroke_width}" stroke-linejoin="round"{dash}/>'
+        )
+
+    def circle(self, x, y, r, palette, stroke_width=1.6, dashed=False):
+        fill, stroke = palette
+        dash = ' stroke-dasharray="4 3"' if dashed else ""
+        self.parts.append(
+            f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r:.1f}" fill="{fill}" stroke="{stroke}" '
+            f'stroke-width="{stroke_width}"{dash}/>'
         )
 
     def text(self, x, y, text, size=12, bold=False, anchor="start", colour=INK, check=True, halo=False):
@@ -159,6 +182,14 @@ class Figure:
             "h": height,
         }
 
+    def callout(self, x, y, text, target, anchor="start", size=12, colour=INK):
+        """A label with a thin leader from its near end to the thing it names."""
+        left, top, right, bottom, _ = self.text(x, y, text, size, anchor=anchor, colour=colour)
+        middle = (top + bottom) / 2
+        start = (right + 4, middle) if anchor == "end" else (left - 4, middle)
+        self.line([start, target], MUTED, width=1.0)
+        self.circle(target[0], target[1], 2.2, (MUTED, MUTED), stroke_width=0)
+
     # -- output -----------------------------------------------------------
 
     def check(self):
@@ -222,11 +253,137 @@ ROD_SETS = [
 ]
 
 
+# -- the flash boxes' geometry -------------------------------------------------
+
+# The four boxes face the cardinal points, each on its own PCA9548A channel: the
+# receivers take channels 0-3, the boxes 4-7. Each box's two looks sit
+# LOOK_OFFSET either side of its arm, so the four boxes give eight looks 45
+# degrees apart.
+BOXES = [("N", 0, 4), ("E", 90, 5), ("S", 180, 6), ("W", 270, 7)]
+LOOK_OFFSET = 22.5
+# Each face leans back this far from vertical, so its window looks this far up.
+LOOK_TILT = 20.0
+# Sizes in centimetres, all approx. in the text: the pad, the arms, one box.
+PAD_SIDE, PAD_HEIGHT, ARM_LENGTH = 25.0, 10.0, 20.0
+BOX_WIDTH, BOX_DEPTH, BOX_HEIGHT = 12.0, 10.0, 6.0
+# The microphones' ports in a box's floor, in from its back: the MS3625's, then the MAX4466's.
+MIC_PORTS = (1.8, 3.6)
+COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
+NUMBER_WORDS = {4: "four", 8: "eight"}
+
+
+def looks():
+    """Every look as (its box's name, 'A' or 'B', its bearing in degrees).
+
+    Look A sits on the left of its box's arm, seen from the pad; look B on the right.
+    """
+    result = []
+    for name, axis, _ in BOXES:
+        result.append((name, "A", (axis - LOOK_OFFSET) % 360))
+        result.append((name, "B", (axis + LOOK_OFFSET) % 360))
+    return result
+
+
+def compass_name(bearing):
+    return COMPASS[round(bearing / 22.5) % 16]
+
+
+def angular_distance(first, second):
+    difference = abs(first - second) % 360
+    return min(difference, 360 - difference)
+
+
+def box_outlines():
+    """One box in its own frame, in centimetres: x to the right of its arm, y outward from its back.
+
+    Seen from above, the front is a shallow V: two faces, each square to its look,
+    meeting on the box's axis. Each face leans back LOOK_TILT, so the flat top's
+    front is the footprint's front pulled back by the lean. Returns the footprint,
+    the flat top, how far out the side walls reach, and how far the lean pulls the
+    top's front back along the axis.
+    """
+    half = BOX_WIDTH / 2
+    shoulder = BOX_DEPTH - half * math.tan(math.radians(LOOK_OFFSET))
+    lean = BOX_HEIGHT * math.tan(math.radians(LOOK_TILT))
+    # Pulling a face in by `lean` along its own normal moves the V back by
+    # lean / cos(LOOK_OFFSET) along the axis.
+    setback = lean / math.cos(math.radians(LOOK_OFFSET))
+    footprint = [(-half, 0.0), (half, 0.0), (half, shoulder), (0.0, BOX_DEPTH), (-half, shoulder)]
+    top = [(-half, 0.0), (half, 0.0), (half, shoulder - setback), (0.0, BOX_DEPTH - setback), (-half, shoulder - setback)]
+    return footprint, top, shoulder, setback
+
+
+def window_centre(side):
+    """A window's place in plan, in the box's frame: side -1 is look A's face, +1 look B's.
+
+    The middle of its face: halfway between the side wall and the axis, halfway up the lean.
+    """
+    _, _, shoulder, setback = box_outlines()
+    return side * BOX_WIDTH / 4, (shoulder + BOX_DEPTH) / 2 - setback / 2
+
+
+# -- the mast's cables -----------------------------------------------------------
+
+# Every core up the mast, cable by cable, in groups that share a source in the
+# core box and a destination on the pad: (cores, from, to, spare). A spare is
+# tied to its cable's ground at both ends.
+MAST = [
+    ("Quiet", [
+        (["pad +", "pad GND"], "the pad's switch, cell 1", "the pad's 3.3 V regulator", False),
+        (["rail +", "rail GND"], "the rail's switch, cell 2", "a PTC per lane, the lanes", False),
+        (["IRQ 1", "IRQ 2", "IRQ 3", "IRQ 4"], "four GPIOs", "the four SEN0290s' IRQs", False),
+        (["RESET"], "a GPIO", "the PCA9548A's RESET", False),
+        (["spare"], "the pad's ground", "the pad's ground", True),
+    ]),
+    ("Bus", [
+        (["SDA", "SCL", "GND"], "bus B; cell 2's gauge", "the PCA9548A, the pigtail", False),
+        (["spare"], "that ground", "that ground", True),
+    ]),
+]
+LANE_CORES = ["rail +", "GND", "SDA", "SCL"]
+PIGTAIL_CORES = ["3.3 V", "GND", "SDA", "SCL"]
+
+
+def mast_counts():
+    """(cores up the mast, cores used): every spare is a core, and not a used one."""
+    cores = sum(len(group[0]) for _, groups in MAST for group in groups)
+    spares = sum(len(group[0]) for _, groups in MAST for group in groups if group[3])
+    return cores, cores - spares
+
+
+def core_colour(core):
+    if core.endswith("+") or core == "3.3 V":
+        return POWER[1]
+    if core in ("GND", "spare") or core.endswith("GND"):
+        return MUTED
+    if core in ("TX", "RX", "PPS"):
+        return TIME[1]
+    return STATION[1]
+
+
 # -- the speed of sound --------------------------------------------------------
 
 
 def speed_of_sound(celsius):
     return 331.3 + 0.606 * celsius
+
+
+# -- drawing helpers ---------------------------------------------------------------
+
+
+def bolt(figure, x, y):
+    """A lightning bolt centred on (x, y), about 44 px tall."""
+    shape = [(0, -22), (-9, 2), (-1, 2), (-7, 22), (10, -4), (2, -4), (8, -22)]
+    coordinates = " ".join(f"{x + dx:.1f},{y + dy:.1f}" for dx, dy in shape)
+    figure.raw(f'<polygon points="{coordinates}" fill="#f6c343" stroke="{LIGHT[1]}" stroke-width="1.2"/>')
+
+
+def window_mark(figure, x, y, length, angle_degrees):
+    """A box's window seen from above: a dark slot along its face."""
+    figure.raw(
+        f'<rect x="{-length / 2:.1f}" y="-3" width="{length:.1f}" height="6" rx="2" fill="{WINDOW}" '
+        f'transform="translate({x:.1f} {y:.1f}) rotate({angle_degrees:.1f})"/>'
+    )
 
 
 # -- the pictures ----------------------------------------------------------------
@@ -247,124 +404,170 @@ def overview():
     figure.rect(300, 50, 720, 500, HOUSE, radius=12, dashed=True)
     figure.text(316, 76, "Roof: low, away from the ridge, white ASA boxes", 14, bold=True, colour=HOUSE[1])
 
-    fallback = figure.box(320, 95, 170, "ESP32-C3 Pro", ["fallback radio", "antenna socket"], RADIO, dashed=True)
-    receivers = figure.box(
-        510, 90, 240, "4 × SEN0290 (AS3935)",
-        ["in the octagon, 50 cm up", "rods at 0°, 45°, 90°, 135°", "one IRQ line each"], STATION
+    pad = figure.box(
+        340, 90, 240, "The pad, 50 cm up",
+        ["4 × SEN0290, rods 45° apart", "PCA9548A: a channel each", "the SHT45 just below it"], STATION
+    )
+    flash_boxes = figure.box(
+        700, 84, 240, f"{len(BOXES)} flash boxes",
+        ["ESP32-S3 Super Mini", "two looks: a BPW34 each", "a sky TEMT6000", "MAX4466, MS3625", "on all the time"],
+        LIGHT,
     )
     core = figure.box(
         510, 245, 240, "FireBeetle 2 ESP32-P4",
-        ["P4: receivers, ring, time, log", "on-board C6: the radio", "64 GB card: log ring, FAT32"],
+        ["P4: receivers, boxes, time, log", "on-board C6: the radio", "64 GB card: the log, as files"],
         STATION,
-    )
-    ring = figure.box(
-        820, 222, 180, "8 flash sensors",
-        ["ESP32-C3 each", "BPW34, TEMT6000", "MAX4466, MS3625", "on all the time"],
-        LIGHT,
     )
     time = figure.box(
         320, 405, 230, "Time and weather",
-        ["GNSS with PPS: the octagon", "DS3231: the core box", "SHT45: shielded, on the mast"],
+        ["GNSS, always on: the core box", "DS3231: the core box", "SHT45: under the pad"],
         TIME,
     )
     power = figure.box(
         590, 405, 410, "Power",
         [
-            "solar panel on the core box → two chargers",
-            "cell 1, its own MAX17043: the core",
-            "cell 2, its own MAX17043: the ring",
-            "3.3 V regulator in the octagon",
+            "solar panel on the core box → the chargers",
+            "cell 1, four 18650s: the core",
+            "cell 2, four 18650s: the boxes",
+            "3.3 V regulator on the pad",
             "cell 1 straight into the FireBeetle's VCC",
         ],
         POWER,
     )
 
-    # Receivers to the core.
-    figure.line([(630, receivers["y"] + receivers["h"]), (630, core["y"])], STATION[1], arrow_end=True)
-    figure.text(640, 214, "up the mast: I2C A and B, 4 IRQs", 12, colour=STATION[1])
-    # The fallback radio, dashed: only if the on-board C6 falls short.
-    figure.line(
-        [(405, fallback["y"] + fallback["h"]), (405, 268), (core["x"], 268)], RADIO[1], dashed=True
-    )
-    figure.text(413, 258, "UART", 12, colour=RADIO[1])
+    # The boxes to the pad: a lane each, on a channel of the PCA9548A.
+    lane_y = 128
+    figure.line([(flash_boxes["x"], lane_y), (pad["x"] + pad["w"], lane_y)], LIGHT[1], arrow_end=True)
+    figure.text(640, lane_y - 8, f"{len(BOXES)} lanes", 12, anchor="middle", colour=LIGHT[1])
+    # The pad to the core: the mast's cables.
+    cores, used = mast_counts()
+    figure.line([(545, pad["y"] + pad["h"]), (545, core["y"])], STATION[1], arrow_end=True)
+    figure.text(555, 226, f"up the mast: {cores} cores, {used} used", 12, colour=STATION[1])
     # The link to the panel.
     link_y = 305
     figure.line([(panel["x"] + panel["w"], link_y), (core["x"], link_y)], RADIO[1], width=2.4,
                 arrow_end=True, arrow_start=True)
     figure.text(380, link_y - 9, "Wi-Fi or ESP-NOW", 12, bold=True, anchor="middle", colour=RADIO[1])
     figure.text(380, link_y + 20, "no wire to the house", 12, anchor="middle", colour=RADIO[1])
-    # The ring to the core: eight lanes through the PCA9548A.
-    figure.line([(ring["x"], 290), (core["x"] + core["w"], 290)], LIGHT[1], arrow_end=True)
-    figure.text(785, 282, "8 lanes", 12, anchor="middle", colour=LIGHT[1])
-    figure.text(785, 307, "PCA9548A", 11, anchor="middle", colour=LIGHT[1])
-    # Time and power to the core, power to the ring.
+    # Time and power to the core, the switched rail to the boxes.
     core_bottom = core["y"] + core["h"]
     figure.line([(530, time["y"]), (530, core_bottom)], TIME[1], arrow_end=True)
-    figure.text(538, 375, "UART + PPS, I2C A", 12, colour=TIME[1])
+    figure.text(538, 375, "UART + PPS, I2C A and B", 12, colour=TIME[1])
     figure.line([(720, power["y"]), (720, core_bottom)], POWER[1], arrow_end=True)
     figure.text(728, 375, "cell 1", 12, colour=POWER[1])
-    figure.line([(910, power["y"]), (910, ring["y"] + ring["h"])], POWER[1], arrow_end=True)
-    figure.text(918, 385, "switched", 12, colour=POWER[1])
+    figure.line([(910, power["y"]), (910, flash_boxes["y"] + flash_boxes["h"])], POWER[1], arrow_end=True)
+    figure.text(918, 385, "switched rail", 12, colour=POWER[1])
     return figure.save()
 
 
 def layout():
     figure = Figure("layout", 1000, 720)
-    figure.text(20, 30, "The station from the side: the noise below, the ears 50 cm up", 16, bold=True)
-    mast_x, mast_top, mast_bottom = 500, 262, 504
+    figure.text(20, 30, "The station from the south, roughly to scale: the noise below, the ears 50 cm up", 16,
+                bold=True)
+    scale = 5.0          # pixels per centimetre
+    centre_x, roof_y = 500, 660
     # A magnetic near field falls as the cube of the distance: how much quieter the
-    # boost and the FireBeetle are at 50 cm than beside the plate, at 10 cm.
+    # FireBeetle is at 50 cm than beside the plate, at 10 cm.
     near, far = 0.10, 0.50
     quieter_db = 20 * math.log10((far / near) ** 3)
 
-    # The roof, and the core box with the solar panel on its lid, shading the cells.
-    figure.line([(30, 664), (970, 664)], MUTED, width=2)
-    figure.text(40, 690, "the roof: keep the octagon's top below the ridge line", 12, colour=MUTED)
-    figure.box(300, 528, 400, "Core box",
-               ["FireBeetle 2, DS3231, SEN0253", "cell 1 (the core), cell 2 (the rail)",
-                "two CN3065s, MAX17043s, NTCs", "switches: octagon, GNSS, rail"], STATION, height=130)
-    figure.rect(270, 506, 460, 16, POWER, radius=2)
-    figure.text(260, 518, "solar panel", 12, bold=True, anchor="end", colour=POWER[1])
+    # The roof, the core box on it, and the solar panel on the box's lid.
+    figure.line([(30, roof_y), (970, roof_y)], MUTED, width=2)
+    figure.text(40, 690, "the roof: keep the pad's top below the ridge line", 12, colour=MUTED)
+    core_w, core_h = 30 * scale, 20 * scale
+    core_top = roof_y - core_h
+    figure.rect(centre_x - core_w / 2, core_top, core_w, core_h, STATION, radius=4)
+    figure.text(centre_x, core_top + 30, "core box", 13, bold=True, anchor="middle", colour=STATION[1], check=False)
+    panel_w, panel_top = 36 * scale, core_top - 12
+    figure.rect(centre_x - panel_w / 2, panel_top, panel_w, 7, POWER, radius=2)
+    for x in (centre_x - panel_w / 2 + 24, centre_x + panel_w / 2 - 24):
+        figure.line([(x, panel_top + 7), (x, core_top)], POWER[1], width=1.6)
+    figure.text(centre_x - panel_w / 2 - 10, panel_top + 8, "solar panel on the lid", 12, bold=True, anchor="end",
+                colour=POWER[1])
+    # The GNSS on the lid too, at the panel's end.
+    figure.rect(centre_x + panel_w / 2 - 26, panel_top - 6, 22, 6, TIME, radius=1)
+    figure.text(centre_x + panel_w / 2 + 6, panel_top + 2, "GNSS", 12, bold=True, colour=TIME[1])
 
-    # The mast, with the cables inside it and the SHT45's shield on it.
-    figure.rect(mast_x - 8, mast_top, 16, mast_bottom - mast_top, PLAIN, radius=2)
-    figure.line([(530, mast_bottom), (530, mast_top)], MUTED, width=1.2, arrow_end=True, arrow_start=True)
-    figure.text(540, 360, "50 cm", 12, bold=True)
-    figure.text(540, 440, "a tube, 16 mm bore or more;", 12)
-    figure.text(540, 457, "three sheathed cables inside", 12)
-    for index, y in enumerate((300, 310, 320)):
-        figure.line([(mast_x - 66 + index * 4, y), (mast_x - 14 - index * 4, y)], INK, width=2.4)
-    figure.text(424, 306, "SHT45 in a radiation shield,", 12, anchor="end")
-    figure.text(424, 322, "the QMI8658C beside it,", 12, anchor="end")
-    figure.text(424, 338, "on a pigtail outside the tube", 12, anchor="end")
+    # The mast: a tube about 2 cm across, 50 cm from the panel to the pad.
+    mast_top = panel_top - 50 * scale
+    figure.rect(centre_x - scale, mast_top, 2 * scale, panel_top - mast_top, PLAIN, radius=2)
+    figure.line([(530, panel_top), (530, mast_top)], MUTED, width=1.2, arrow_end=True, arrow_start=True)
+    figure.text(540, 430, "50 cm", 12, bold=True)
+    figure.text(540, 458, "a tube, 16 mm bore or more;", 12)
+    figure.text(540, 475, "two sheathed cables inside", 12)
 
-    # The octagon, with the GNSS on top and two of its eight arms.
-    figure.box(390, 174, 220, "The octagon",
-               ["4 × SEN0290 on one plate", "PCA9548A, a PTC per lane", "3.3 V regulator"], STATION,
-               height=88)
-    figure.rect(470, 150, 60, 24, TIME, radius=3)
-    figure.text(500, 167, "GNSS", 12, bold=True, anchor="middle", colour=TIME[1], check=False)
+    # The pad.
+    pad_w, pad_h = PAD_SIDE * scale, PAD_HEIGHT * scale
+    pad_left, pad_top = centre_x - pad_w / 2, mast_top - pad_h
+    figure.rect(pad_left, pad_top, pad_w, pad_h, STATION, radius=4)
+    figure.text(centre_x, pad_top + 30, "the pad", 13, bold=True, anchor="middle", colour=STATION[1], check=False)
+
+    # The SHT45's radiation shield on the mast, 10 cm under the pad, on its pigtail.
+    shield_top = mast_top + 10 * scale
+    for index in range(3):
+        y = shield_top + index * 9
+        figure.line([(centre_x - 62 + index * 4, y), (centre_x - 14 - index * 4, y)], INK, width=2.4)
+    figure.line([(centre_x - 30, mast_top), (centre_x - 38, shield_top)], MUTED, width=1.2)
+    figure.text(424, shield_top + 4, "SHT45 in a radiation shield,", 12, anchor="end")
+    figure.text(424, shield_top + 20, "just under the pad, on a", 12, anchor="end")
+    figure.text(424, shield_top + 36, "pigtail outside the tube", 12, anchor="end")
+
+    # Two of the four arms, east and west, each with its box: seen from the side,
+    # a box is a trapezoid whose front leans back LOOK_TILT.
+    footprint, top, shoulder, setback = box_outlines()
+    arm_y = pad_top + pad_h / 2
     for side in (-1, 1):
-        inner = 390 if side < 0 else 610
-        outer = inner + side * 210
-        figure.line([(inner, 218), (outer, 218)], INK, width=3)
-        box_x = outer - 80 if side < 0 else outer
-        figure.rect(box_x, 196, 80, 44, LIGHT, radius=6)
-        figure.text(box_x + 40, 223, "sensor", 12, bold=True, anchor="middle", check=False)
-        # Each window looks out and about 20° up.
-        start_x = box_x if side < 0 else box_x + 80
-        rise = 60 * math.tan(math.radians(20))
-        figure.line([(start_x, 210), (start_x + side * 60, 210 - rise)], LIGHT[1], width=1.6, arrow_end=True)
-    figure.text(185, 266, "8 arms, one per 45° sector (2 shown)", 12, anchor="middle")
-    figure.text(815, 266, "a lane cable along each arm", 12, anchor="middle")
-    figure.text(40, 168, "window ~20° up", 12, colour=LIGHT[1])
+        inner = centre_x + side * pad_w / 2
+        back = inner + side * ARM_LENGTH * scale
+        figure.line([(inner, arm_y), (back, arm_y)], INK, width=3)
 
-    figure.box(715, 330, 270, "Why this way",
+        def at(y_cm, z_cm):
+            return back + side * y_cm * scale, arm_y + BOX_HEIGHT * scale / 2 - z_cm * scale
+
+        figure.polygon([at(0, 0), at(BOX_DEPTH, 0), at(BOX_DEPTH - setback, BOX_HEIGHT), at(0, BOX_HEIGHT)], LIGHT,
+                       stroke_width=1.4)
+        # The near face, between the side wall's front edge and the apex.
+        figure.polygon([at(shoulder, 0), at(BOX_DEPTH, 0), at(BOX_DEPTH - setback, BOX_HEIGHT),
+                        at(shoulder - setback, BOX_HEIGHT)], FACE, stroke_width=1.0)
+        window_x, window_y = at(window_centre(1)[1], BOX_HEIGHT / 2)
+        figure.circle(window_x, window_y, 2.6, (WINDOW, WINDOW), stroke_width=0)
+        rise = math.radians(LOOK_TILT)
+        reach = 64
+        figure.line([(window_x, window_y),
+                     (window_x + side * reach * math.cos(rise), window_y - reach * math.sin(rise))],
+                    LIGHT[1], arrow_end=True)
+        # The sky window on the flat top; the microphones' ports in the floor.
+        sky_x, sky_y = at(3.2, BOX_HEIGHT)
+        figure.line([(sky_x, sky_y), (sky_x, sky_y - 34)], LIGHT[1], arrow_end=True)
+        for y_cm in MIC_PORTS:
+            port_x, port_y = at(y_cm, 0)
+            figure.rect(port_x - 4, port_y, 8, 3, SOUND, radius=1, stroke_width=1.2)
+        if side > 0:
+            figure.text(window_x + reach * math.cos(rise) + 8, window_y - reach * math.sin(rise) + 4,
+                        "two windows, 20° up", 12, colour=LIGHT[1])
+            figure.text(sky_x + 8, sky_y - 26, "sky TEMT6000", 12, colour=LIGHT[1])
+            figure.text(back - 12, arm_y + 34, "microphones underneath", 12, colour=SOUND[1])
+    figure.text(560, 328, f"{NUMBER_WORDS[len(BOXES)]} arms, about {ARM_LENGTH:.0f} cm; 2 shown", 12)
+    figure.text(560, 346, "a lane cable along each arm", 12)
+
+    figure.box(20, 60, 300, "The pad",
+               [f"{PAD_SIDE:.0f} cm square, {PAD_HEIGHT:.0f} cm tall (approx.)", "4 × SEN0290 on one plate",
+                "PCA9548A, 3.3 V regulator", "a PTC per lane; nothing else"], STATION)
+    figure.box(680, 60, 300, "A flash box on each arm",
+               [f"{BOX_WIDTH:.0f} wide, {BOX_DEPTH:.0f} deep, {BOX_HEIGHT:.0f} cm tall (approx.)",
+                f"its front leans back {LOOK_TILT:.0f}°",
+                f"two windows, {LOOK_OFFSET}° either side",
+                "TEMT6000 on top, microphones under"], LIGHT)
+    figure.box(720, 370, 260, "Why this way",
                ["the FireBeetle: 50 cm from the plate",
                 f"near field ∝ 1/r³: {quieter_db:.0f} dB under 10 cm",
                 "the panel shades the cells",
                 "no wire leaves the station"],
                PLAIN)
+    figure.box(645, 530, 340, "Core box",
+               ["FireBeetle 2, DS3231, SEN0253 on its base", "the GNSS on its lid, by the panel",
+                "cell 1 and cell 2: four 18650s each", "CN3065s, MAX17043s, NTCs",
+                "switches: the pad, the GNSS, the rail"], STATION)
     return figure.save()
 
 
@@ -437,23 +640,32 @@ def receivers():
     return figure.save()
 
 
-def ring():
-    figure = Figure("ring", 780, 810)
-    figure.text(20, 30, "Eight flash sensors on the octagon's arms, one 45° sector each", 16, bold=True)
-    centre_x, centre_y = 390, 400
-    node_radius, wedge_inner, wedge_outer = 215, 262, 318
-    names = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+def boxes():
+    figure = Figure("boxes", 780, 840)
+    figure.text(20, 30, "Four flash boxes on the pad's arms: two looks each, eight looks 45° apart", 16, bold=True)
+    centre_x, centre_y, scale = 390, 410, 5.0
+    wedge_inner, wedge_outer, bolt_radius = 248, 304, 330
+    footprint, top, _, _ = box_outlines()
 
     def at(bearing, r):
         angle = math.radians(bearing)
         return centre_x + r * math.sin(angle), centre_y - r * math.cos(angle)
 
-    # The sectors, alternately shaded, each a 45° wedge facing out from its sensor.
-    for index in range(8):
-        start, end = index * 45 - 22.5, index * 45 + 22.5
+    def box_point(axis, x_cm, y_cm):
+        """A point of the box on the arm at `axis`, from the box's own frame."""
+        angle = math.radians(axis)
+        outward = (math.sin(angle), -math.cos(angle))
+        right = (math.cos(angle), math.sin(angle))
+        r = PAD_SIDE / 2 + ARM_LENGTH + y_cm
+        return (centre_x + (outward[0] * r + right[0] * x_cm) * scale,
+                centre_y + (outward[1] * r + right[1] * x_cm) * scale)
+
+    # The eight looks' sectors, each 45° wide, shaded by box: a box's two looks share a shade.
+    for name, letter, bearing in looks():
+        start, end = bearing - 22.5, bearing + 22.5
         outer_start, outer_end = at(start, wedge_outer), at(end, wedge_outer)
         inner_start, inner_end = at(start, wedge_inner), at(end, wedge_inner)
-        fill = LIGHT[0] if index % 2 == 0 else "#fdfaf0"
+        fill = LIGHT[0] if name in ("N", "S") else "#fdfaf0"
         figure.raw(
             f'<path d="M {inner_start[0]:.1f} {inner_start[1]:.1f} L {outer_start[0]:.1f} {outer_start[1]:.1f} '
             f'A {wedge_outer} {wedge_outer} 0 0 1 {outer_end[0]:.1f} {outer_end[1]:.1f} '
@@ -461,123 +673,415 @@ def ring():
             f'A {wedge_inner} {wedge_inner} 0 0 0 {inner_start[0]:.1f} {inner_start[1]:.1f} Z" '
             f'fill="{fill}" stroke="#e2c27a" stroke-width="1"/>'
         )
-        x, y = at(index * 45, (wedge_inner + wedge_outer) / 2)
-        figure.text(x, y + 5, names[index], 13, bold=True, anchor="middle", colour=LIGHT[1])
+        x, y = at(bearing, (wedge_inner + wedge_outer) / 2)
+        figure.text(x, y + 5, compass_name(bearing), 13, bold=True, anchor="middle", colour=LIGHT[1])
 
-    # The lanes: a star, one spoke per sensor, so a broken or wet cable costs one
-    # sensor and not every sensor after it. Drawn first, so the core covers their
-    # inner ends.
-    for index in range(8):
-        figure.line([(centre_x, centre_y), at(index * 45, node_radius)], INK, width=3)
+    # The arms, each carrying its lane: a star, so a broken or wet cable costs one box.
+    for name, axis, channel in BOXES:
+        figure.line([at(axis, PAD_SIDE / 2 * scale), at(axis, (PAD_SIDE / 2 + ARM_LENGTH) * scale)], INK, width=3)
 
-    for index in range(8):
-        x, y = at(index * 45, node_radius)
-        figure.rect(x - 34, y - 20, 68, 40, LIGHT, radius=6)
-        figure.text(x, y + 5, f"ch {index}", 13, bold=True, anchor="middle", colour=INK, check=False)
+    half = PAD_SIDE / 2 * scale
+    figure.rect(centre_x - half, centre_y - half, 2 * half, 2 * half, STATION, radius=6)
+    figure.text(centre_x, centre_y - 26, "The pad", 14, bold=True, anchor="middle", colour=STATION[1], check=False)
+    figure.text(centre_x, centre_y - 6, "SEN0290 plate", 12, anchor="middle", check=False)
+    figure.text(centre_x, centre_y + 10, "PCA9548A, GNSS", 12, anchor="middle", check=False)
+    figure.text(centre_x, centre_y + 26, "a PTC per lane", 12, anchor="middle", check=False)
 
-    figure.rect(centre_x - 100, centre_y - 75, 200, 150, STATION, radius=10)
-    figure.text(centre_x, centre_y - 44, "The octagon", 14, bold=True, anchor="middle", colour=STATION[1])
-    figure.text(centre_x, centre_y - 24, "SEN0290 plate, GNSS", 12, anchor="middle")
-    figure.text(centre_x, centre_y - 8, "PCA9548A", 12, anchor="middle")
-    figure.text(centre_x, centre_y + 8, "a PTC per lane", 12, anchor="middle")
-    figure.text(centre_x, centre_y + 38, "on a 50 cm mast", 13, bold=True, anchor="middle", colour=STATION[1])
-    figure.text(centre_x, centre_y + 56, "over the core box", 12, anchor="middle")
+    windows = {}
+    for name, axis, channel in BOXES:
+        figure.polygon([box_point(axis, x, y) for x, y in footprint], FACE, stroke_width=1.4)
+        figure.polygon([box_point(axis, x, y) for x, y in top], LIGHT, stroke_width=1.0)
+        sky = box_point(axis, 0, 3.2)
+        figure.circle(sky[0], sky[1], 3.2, ("#ffffff", LIGHT[1]), stroke_width=1.2)
+        for side, letter in ((-1, "A"), (1, "B")):
+            x_cm, y_cm = window_centre(side)
+            window = box_point(axis, x_cm, y_cm)
+            windows[(name, letter)] = window
+            figure.circle(window[0], window[1], 3.0, (WINDOW, WINDOW), stroke_width=0)
+            look_bearing = axis + side * LOOK_OFFSET
+            direction = (math.sin(math.radians(look_bearing)), -math.cos(math.radians(look_bearing)))
+            figure.line([window, (window[0] + 30 * direction[0], window[1] + 30 * direction[1])], LIGHT[1],
+                        width=1.4, arrow_end=True)
 
-    # A flash at 70°: the two brightest neighbours, NE and E, give the bearing.
-    flash_bearing = 70
-    bolt_x, bolt_y = at(flash_bearing, 352)
-    for neighbour in (45, 90):
-        figure.line([(bolt_x, bolt_y), at(neighbour, node_radius + 22)], LIGHT[1], width=1.4, dashed=True)
-    bolt = [(0, -22), (-9, 2), (-1, 2), (-7, 22), (10, -4), (2, -4), (8, -22)]
-    coordinates = " ".join(f"{bolt_x + dx:.1f},{bolt_y + dy:.1f}" for dx, dy in bolt)
-    figure.raw(f'<polygon points="{coordinates}" fill="#f6c343" stroke="{LIGHT[1]}" stroke-width="1.2"/>')
+    # Each box's name and channel, beside its arm.
+    middle = (PAD_SIDE / 2 + ARM_LENGTH / 2) * scale
+    labels = {
+        "N": (centre_x + 10, centre_y - middle + 4, "start"),
+        "E": (centre_x + middle, centre_y + 22, "middle"),
+        "S": (centre_x - 10, centre_y + middle + 4, "end"),
+        "W": (centre_x - middle, centre_y - 12, "middle"),
+    }
+    for name, axis, channel in BOXES:
+        x, y, anchor = labels[name]
+        figure.text(x, y, f"box {name}, ch {channel}", 12, bold=True, anchor=anchor)
 
-    figure.line([(30, 738), (70, 738)], INK, width=3)
-    figure.text(80, 743, "a lane, along an arm: 4 wires (rail +, GND, SDA, SCL), its own PCA9548A channel and PTC", 12)
-    figure.text(30, 768, "Every sensor answers at 0x10: the channel is its place; each reports its own id.", 12)
-    figure.text(30, 790, "A flash at 70°: the two brightest neighbours, NE and E, give the bearing, to about ±20°.", 12)
+    # Two flashes: the two looks nearest each, the two brightest, give its bearing.
+    flashes = []
+    for flash_bearing in (10, 55):
+        bolt_x, bolt_y = at(flash_bearing, bolt_radius)
+        nearest = sorted(looks(), key=lambda look: angular_distance(look[2], flash_bearing))[:2]
+        for name, letter, _ in nearest:
+            figure.line([(bolt_x, bolt_y), windows[(name, letter)]], LIGHT[1], width=1.2, dashed=True)
+        bolt(figure, bolt_x, bolt_y)
+        owners = [name for name, _, _ in nearest]
+        if owners[0] == owners[1]:
+            flashes.append(f"at {flash_bearing}°, box {owners[0]} compares its own two looks")
+        else:
+            order = [name for name, _, _ in BOXES]
+            first, second = sorted(owners, key=order.index)
+            flashes.append(f"at {flash_bearing}°, the FireBeetle compares box {first}'s and box {second}'s")
+
+    figure.line([(30, 748), (70, 748)], INK, width=3)
+    figure.text(80, 753, "a lane, along an arm: 4 wires (rail +, GND, SDA, SCL), its own PCA9548A channel and PTC", 12)
+    figure.text(30, 778, "Every box answers at 0x10: the channel is its place; each reports its own id.", 12)
+    figure.text(30, 800, f"The two brightest looks give a flash's bearing: {flashes[0]};", 12)
+    figure.text(30, 822, f"{flashes[1]}.", 12)
     return figure.save()
 
 
-def flash_sensor():
-    figure = Figure("flash_sensor", 1010, 690)
-    figure.text(20, 30, "One flash sensor: two light channels, two sound channels, awake while its lane is on",
+def flash_box():
+    figure = Figure("flash_box", 1040, 640)
+    figure.text(20, 30, "One flash box: where its sensors sit", 16, bold=True)
+    footprint, top, shoulder, setback = box_outlines()
+    scale = 22.0
+
+    # -- From above: box N, its back on the arm, north up. --
+    plan_x, plan_y = 300, 430
+
+    def plan(x_cm, y_cm):
+        return plan_x + x_cm * scale, plan_y - y_cm * scale
+
+    figure.text(168, 74, "Box N from above", 13, bold=True, colour=LIGHT[1])
+    figure.text(168, 92, f"about {BOX_WIDTH:.0f} × {BOX_DEPTH:.0f} × {BOX_HEIGHT:.0f} cm (approx.)", 12, colour=MUTED)
+    figure.line([plan(0, -0.4), plan(0, -3.2)], INK, width=3)
+    figure.polygon([plan(x, y) for x, y in footprint], FACE, stroke_width=1.6)
+    figure.polygon([plan(x, y) for x, y in top], LIGHT, stroke_width=1.2)
+    # Hidden inside, dashed: the light-tight walls, the two amplifiers, the board, the microphones' ports.
+    wall_y = 4.8
+    figure.line([plan(0, BOX_DEPTH - 0.3), plan(0, wall_y)], MUTED, width=1.4, dashed=True)
+    figure.line([plan(-BOX_WIDTH / 2 + 0.3, wall_y), plan(BOX_WIDTH / 2 - 0.3, wall_y)], MUTED, width=1.4, dashed=True)
+    amplifiers = []
+    for side in (-1, 1):
+        left, upper = plan(side * 3 - 1.2, 6.6)
+        figure.rect(left, upper, 2.4 * scale, 1.2 * scale, ("none", MUTED), radius=2, dashed=True, stroke_width=1.2)
+        amplifiers.append((left + 1.2 * scale, upper + 0.6 * scale))
+    board_left, board_top = plan(2.8 - 0.9, 2.2 + 1.175)
+    figure.rect(board_left, board_top, 1.8 * scale, 2.35 * scale, ("none", STATION[1]), radius=2, dashed=True,
+                stroke_width=1.4)
+    ports = [plan(-3.0, y_cm) for y_cm in MIC_PORTS]
+    for x, y in ports:
+        figure.circle(x, y, 9, ("none", SOUND[1]), stroke_width=1.4, dashed=True)
+    sky_x, sky_y = plan(0, 3.2)
+    figure.circle(sky_x, sky_y, 15, ("#ffffff", LIGHT[1]), stroke_width=1.6)
+    gland_left, gland_top = plan(-0.8, 0.4)
+    figure.rect(gland_left, gland_top, 1.6 * scale, 0.8 * scale, PLAIN, radius=2)
+    # The two windows, each square to its look, and the looks themselves.
+    plan_windows = {}
+    for side, letter in ((-1, "A"), (1, "B")):
+        x_cm, y_cm = window_centre(side)
+        x, y = plan(x_cm, y_cm)
+        plan_windows[letter] = (x, y)
+        window_mark(figure, x, y, 30, side * LOOK_OFFSET)
+        bearing = side * LOOK_OFFSET
+        end = (x + 70 * math.sin(math.radians(bearing)), y - 70 * math.cos(math.radians(bearing)))
+        figure.line([(x, y), end], LIGHT[1], arrow_end=True)
+    figure.text(plan_windows["A"][0] - 32, 184, f"look A: {compass_name(-LOOK_OFFSET % 360)}", 12, bold=True,
+                anchor="end", colour=LIGHT[1])
+    figure.text(plan_windows["B"][0] + 32, 184, f"look B: {compass_name(LOOK_OFFSET)}", 12, bold=True,
+                colour=LIGHT[1])
+    figure.callout(150, 250, "window A: a BPW34", (plan_windows["A"][0] - 8, plan_windows["A"][1] - 4), anchor="end")
+    figure.callout(150, 296, "its amplifier behind it", amplifiers[0], anchor="end")
+    figure.callout(150, 330, "light-tight walls", plan(-4.6, wall_y), anchor="end")
+    figure.callout(150, 380, "MAX4466, MS3625:", ports[1], anchor="end")
+    figure.text(150, 396, "ports in the floor", 12, anchor="end")
+    figure.callout(450, 250, "window B: a BPW34", (plan_windows["B"][0] + 8, plan_windows["B"][1] - 4))
+    figure.callout(450, 326, "sky window: TEMT6000", (sky_x + 13, sky_y - 7))
+    figure.callout(450, 384, "ESP32-S3 Super Mini", (board_left + 1.8 * scale, board_top + 20))
+    figure.callout(450, 436, "lane gland, TVS array", (gland_left + 1.6 * scale + 2, gland_top + 8))
+    figure.text(plan_x - 8, 488, "the arm", 12, anchor="end", colour=MUTED)
+
+    # -- From the side: box N seen from the east, its front to the right. --
+    side_x, side_y = 668, 420
+
+    def side(y_cm, z_cm):
+        return side_x + y_cm * scale, side_y - z_cm * scale
+
+    figure.text(618, 74, "From the side", 13, bold=True, colour=LIGHT[1])
+    figure.text(618, 92, f"each face leans back {LOOK_TILT:.0f}°, so it looks {LOOK_TILT:.0f}° up", 12, colour=MUTED)
+    arm_z = BOX_HEIGHT / 2
+    figure.line([side(-3.0, arm_z), side(-0.3, arm_z)], INK, width=3)
+    figure.polygon([side(0, 0), side(BOX_DEPTH, 0), side(BOX_DEPTH - setback, BOX_HEIGHT), side(0, BOX_HEIGHT)], LIGHT,
+                   stroke_width=1.6)
+    figure.polygon([side(shoulder, 0), side(BOX_DEPTH, 0), side(BOX_DEPTH - setback, BOX_HEIGHT),
+                    side(shoulder - setback, BOX_HEIGHT)], FACE, stroke_width=1.0)
+    gland_left, gland_top = side(-0.3, arm_z + 0.4)
+    figure.rect(gland_left, gland_top, 0.6 * scale, 0.8 * scale, PLAIN, radius=2)
+    # Hidden inside: the wall, look B's amplifier, the board lying near the floor.
+    figure.line([side(wall_y, 0.1), side(wall_y, BOX_HEIGHT - 0.1)], MUTED, width=1.4, dashed=True)
+    left, upper = side(5.4, 4.2)
+    figure.rect(left, upper, 1.2 * scale, 2.2 * scale, ("none", MUTED), radius=2, dashed=True, stroke_width=1.2)
+    left, upper = side(1.0, 0.9)
+    figure.rect(left, upper, 2.35 * scale, 0.3 * scale, ("none", STATION[1]), radius=1, dashed=True, stroke_width=1.4)
+    # Window B and its look, 20° up.
+    window_x, window_y = side(window_centre(1)[1], BOX_HEIGHT / 2)
+    figure.raw(
+        f'<ellipse cx="{window_x:.1f}" cy="{window_y:.1f}" rx="6" ry="13" fill="{WINDOW}" '
+        f'transform="rotate({-math.degrees(math.atan2(setback, BOX_HEIGHT)):.1f} {window_x:.1f} {window_y:.1f})"/>'
+    )
+    rise = math.radians(LOOK_TILT)
+    look_end = (window_x + 92 * math.cos(rise), window_y - 92 * math.sin(rise))
+    figure.line([(window_x, window_y), look_end], LIGHT[1], arrow_end=True)
+    figure.text(look_end[0] + 6, look_end[1] + 4, f"look B: {LOOK_TILT:.0f}° up", 12, bold=True, colour=LIGHT[1])
+    # The sky window, a small dome on the flat top, and its look straight up.
+    dome_x, dome_y = side(3.2, BOX_HEIGHT)
+    figure.raw(
+        f'<path d="M {dome_x - 15:.1f} {dome_y:.1f} A 15 7 0 0 1 {dome_x + 15:.1f} {dome_y:.1f} Z" '
+        f'fill="#ffffff" stroke="{LIGHT[1]}" stroke-width="1.6"/>'
+    )
+    figure.line([(dome_x, dome_y - 8), (dome_x, dome_y - 66)], LIGHT[1], arrow_end=True)
+    figure.text(dome_x + 10, dome_y - 50, "TEMT6000: the sky", 12, bold=True, colour=LIGHT[1])
+    # The microphones' ports under the floor, behind a membrane; sound reaches them from below.
+    for y_cm in MIC_PORTS:
+        x, y = side(y_cm, 0)
+        figure.rect(x - 10, y, 20, 6, SOUND, radius=2, stroke_width=1.2)
+        figure.line([(x, y + 40), (x, y + 10)], SOUND[1], arrow_end=True)
+    figure.text(side(MIC_PORTS[0], 0)[0] - 6, side_y + 58, "MS3625", 12, bold=True, anchor="end",
+                colour=SOUND[1])
+    figure.text(side(MIC_PORTS[1], 0)[0] + 6, side_y + 58, "MAX4466's electret", 12, bold=True,
+                colour=SOUND[1])
+    figure.text(side_x - 70, side_y + 80, "facing down, behind a membrane, foam, fur and mesh", 12, colour=SOUND[1])
+    figure.callout(922, 404, "the wall", side(wall_y, 0.6))
+    figure.callout(922, 384, "look B's amplifier", side(6.0, 2.0))
+    figure.callout(646, 404, "Super Mini", side(1.0, 0.75), anchor="end")
+    figure.text(side_x - 76, side(0, arm_z)[1] - 10, "the arm", 12, anchor="middle", colour=MUTED)
+
+    figure.box(20, 520, 320, "Dark inside",
+               ["the Super Mini's three LEDs come off", "walls keep each look to its window",
+                "a dark test before it goes up"], PLAIN)
+    figure.box(360, 520, 320, "Out of the rain",
+               ["microphones face down", "a breathing vent and desiccant", "1 mm stainless mesh on every port"],
+               PLAIN)
+    figure.box(700, 520, 320, "At the board",
+               ["the analog supply on its own wire", "the one GND pin: the star point",
+                "the lane's TVS array at the gland"], PLAIN)
+    return figure.save()
+
+
+def box_signals():
+    figure = Figure("box_signals", 1060, 800)
+    figure.text(20, 30, "One flash box's signals: two looks, the sky, two microphones, on an ESP32-S3 Super Mini",
                 16, bold=True)
+    chip_x, chip_top, chip_bottom, chip_w = 820, 45, 640, 220
+    figure.rect(chip_x, chip_top, chip_w, chip_bottom - chip_top, STATION, radius=10)
+    figure.text(chip_x + 14, chip_top + 26, "ESP32-S3 Super Mini", 15, bold=True, colour=STATION[1], check=False)
 
-    # Row one: the photodiode's chain. One dual op-amp is both the amplifier and the peak detector.
-    photodiode = figure.box(30, 64, 140, "BPW34", ["photodiode"], LIGHT)
-    amplifier = figure.box(200, 64, 200, "Transimpedance amp", ["op-amp A; gain: day, night"], LIGHT)
-    coupling = figure.box(430, 64, 150, "AC coupling", ["corner ~1 kHz"], LIGHT)
-    peak = figure.box(610, 64, 190, "Peak detector", ["op-amp B; ~1 ms decay"], LIGHT)
-    temt = figure.box(30, 244, 250, "TEMT6000", ["phototransistor: the level"], LIGHT)
-    microphone = figure.box(30, 319, 250, "MAX4466 + electret", ["gain by trimmer, 25–125×"], SOUND)
-    digital = figure.box(30, 394, 250, "MS3625", ["I2S, for close strikes"], SOUND)
-
-    chip_x, chip_top, chip_bottom = 830, 45, 520
-    figure.rect(chip_x, chip_top, 170, chip_bottom - chip_top, STATION, radius=10)
-    figure.text(chip_x + 14, chip_bottom - 14, "ESP32-C3", 16, bold=True, colour=STATION[1], check=False)
-    ports = [
-        (90, "ADC: photodiode peak"),
-        (150, "ADC: photodiode, AC"),
-        (205, "GPIO: amplifier gain"),
-        (270, "ADC: TEMT6000"),
-        (345, "ADC: MAX4466"),
-        (420, "I2S: MS3625"),
-        (468, "I2C slave"),
-    ]
-    for y, label in ports:
-        if text_width(label, 12) > 170 - 24:
+    def port(y, label):
+        if text_width(label, 12) > chip_w - 24:
             raise ValueError(f"port label '{label}' overflows the chip")
         figure.text(chip_x + 12, y + 4, label, 12, check=False)
 
-    row = 90
-    figure.line([photodiode["right"], amplifier["left"]], LIGHT[1], arrow_end=True)
-    figure.line([amplifier["right"], coupling["left"]], LIGHT[1], arrow_end=True)
-    figure.line([coupling["right"], peak["left"]], LIGHT[1], arrow_end=True)
-    figure.line([peak["right"], (chip_x, row)], LIGHT[1], arrow_end=True)
-    branch_x = 595
-    figure.line([(branch_x, row), (branch_x, 150), (chip_x, 150)], LIGHT[1], arrow_end=True)
-    figure.text(712, 143, "later strokes, their shape", 12, anchor="middle", colour=LIGHT[1])
-    # The gain line runs back from the chip to the amplifier: an analog switch changes its feedback resistor.
-    amplifier_bottom = amplifier["y"] + amplifier["h"]
-    figure.line([(chip_x, 205), (300, 205), (300, amplifier_bottom)], INK, width=1.4, arrow_end=True)
-    figure.text(560, 198, "GPIO21 → analog switch: the amplifier's gain", 12, anchor="middle", colour=INK)
+    # The two looks: a photodiode, its transimpedance amplifier, AC coupling and a
+    # peak detector. One dual op-amp per look is both amplifiers.
+    gain_y = 170
+    for look, row, peak_pin, ac_pin in (("A", 90, "GPIO1", "GPIO2"), ("B", 226, "GPIO5", "GPIO6")):
+        top = row - 26
+        photodiode = figure.box(30, top, 140, f"BPW34, look {look}", ["behind its window"], LIGHT)
+        amplifier = figure.box(196, top, 204, "Transimpedance amp", ["its op-amp, half A; day, night"], LIGHT)
+        coupling = figure.box(426, top, 130, "AC coupling", ["corner ~1 kHz"], LIGHT)
+        peak = figure.box(586, top, 204, "Peak detector", ["its op-amp, half B; ~1 ms"], LIGHT)
+        figure.line([photodiode["right"], amplifier["left"]], LIGHT[1], arrow_end=True)
+        figure.line([amplifier["right"], coupling["left"]], LIGHT[1], arrow_end=True)
+        figure.line([coupling["right"], peak["left"]], LIGHT[1], arrow_end=True)
+        figure.line([peak["right"], (chip_x, row)], LIGHT[1], arrow_end=True)
+        branch_x, branch_y = 571, row + 50
+        figure.line([(branch_x, row), (branch_x, branch_y), (chip_x, branch_y)], LIGHT[1], arrow_end=True)
+        figure.text(696, branch_y - 7, "later strokes, their shape", 12, anchor="middle", colour=LIGHT[1])
+        port(row, f"{peak_pin}, ADC: look {look} peak")
+        port(branch_y, f"{ac_pin}, ADC: look {look} AC")
+    # One gain line for both looks: an analog switch per look changes its feedback resistor.
+    figure.line([(chip_x, gain_y), (300, gain_y), (300, 116)], INK, width=1.4, arrow_end=True)
+    figure.line([(300, gain_y), (300, 200)], INK, width=1.4, arrow_end=True)
+    figure.text(560, gain_y - 7, "an analog switch per look: both gains", 12, anchor="middle", colour=INK)
+    port(gain_y, "GPIO8: both looks' gain")
 
-    figure.line([temt["right"], (chip_x, 270)], LIGHT[1], arrow_end=True)
-    figure.text(555, 263, "day or night, the background", 12, anchor="middle", colour=LIGHT[1])
-    figure.line([microphone["right"], (chip_x, 345)], SOUND[1], arrow_end=True)
-    figure.text(555, 338, "thunder: decimated to 1 kHz, 5–300 Hz", 12, anchor="middle", colour=SOUND[1])
-    figure.line([digital["right"], (chip_x, 420)], SOUND[1], arrow_end=True)
-    figure.text(555, 413, "BCLK, WS, SD", 12, anchor="middle", colour=SOUND[1])
+    temt = figure.box(30, 300, 250, "TEMT6000, on the top", ["phototransistor: the sky"], LIGHT)
+    microphone = figure.box(30, 375, 250, "MAX4466 + electret", ["gain by trimmer, 25–125×"], SOUND)
+    digital = figure.box(30, 450, 250, "MS3625", ["I2S, for close strikes"], SOUND)
+    supply = figure.box(30, 525, 250, "Analog supply", ["its own wire, filtered"], POWER)
+    for item, label, colour, pin in (
+        (temt, "day or night: it sets both gains", LIGHT[1], "GPIO7, ADC: TEMT6000"),
+        (microphone, "thunder: decimated to 1 kHz, 5–300 Hz", SOUND[1], "GPIO4, ADC: MAX4466"),
+        (digital, "SD, WS, BCLK", SOUND[1], "GPIO11–13: I2S"),
+    ):
+        y = item["right"][1]
+        figure.line([item["right"], (chip_x, y)], colour, arrow_end=True)
+        figure.text(555, y - 7, label, 12, anchor="middle", colour=colour)
+        port(y, pin)
+    supply_y = supply["right"][1]
+    figure.line([(chip_x, supply_y), supply["right"]], POWER[1], arrow_end=True)
+    figure.text(555, supply_y - 7, "a ferrite or 10–100 Ω, tens of µF; the MAX4466 its own RC", 12,
+                anchor="middle", colour=POWER[1])
+    port(supply_y, "3V3 pin: the analog supply")
+    port(590, "GPIO9, 10: I2C slave")
+    port(615, "5V pin: the lane's rail in")
 
-    # The lane leaves the bottom of the chip.
-    figure.line([(915, chip_bottom), (915, 548)], INK, width=3)
-    figure.text(905, 556, "lane: rail +, GND, SDA, SCL", 12, bold=True, anchor="end")
+    # The lane leaves the bottom of the board.
+    figure.line([(930, chip_bottom), (930, 668)], INK, width=3)
+    figure.text(920, 676, "lane: rail + to the 5V pin, GND, SDA, SCL", 12, bold=True, anchor="end")
 
-    figure.box(30, 578, 310, "Awake while its lane is on",
-               ["80 MHz; 40 to 160 is fine", "datasheet: 18–22 mA at 80 MHz", "ADC: 4 channels, ~20 kHz each"],
+    figure.box(30, 696, 310, "Awake all the time",
+               ["80 MHz; faster only if it must", "datasheet: 22–43 mA at 80 MHz",
+                "ADC: 6 channels, 83 kS/s in all"],
                PLAIN)
-    figure.box(355, 578, 310, "Reports, polled over I2C",
-               ["flash: time, peak, rise, length", "thunder: onset, level, 3 bands", "about 12 and 16 bytes"],
+    figure.box(355, 696, 330, "Reports, polled over I2C",
+               ["flash: time, look, peak, rise, length", "thunder: onset, level, 3 bands", "about 12 and 16 bytes"],
                PLAIN)
-    figure.box(680, 578, 320, "Lane and time",
-               ["address 0x10 on every sensor", "time marks in two steps", "1.5 kΩ pull-ups here, to its 3.3 V"],
+    figure.box(700, 696, 340, "Lane and time",
+               ["address 0x10 on every box", "time marks in two steps", "1.5 kΩ pull-ups here, to its own 3V3"],
                PLAIN)
+    return figure.save()
+
+
+def mast():
+    cores, used = mast_counts()
+    figure = Figure("mast", 1100, 540)
+    figure.text(20, 30, f"Up the mast: {cores} cores in {len(MAST)} cables, {used} of them used", 16, bold=True)
+    left_x, left_w, pad_x, pad_w = 20, 230, 650, 230
+    sheath_left, sheath_right = 330, 570
+    top, pitch, gap = 120, 18, 44
+    figure.rect(left_x, 60, left_w, 400, STATION, radius=10)
+    figure.text(left_x + 12, 84, "Core box", 14, bold=True, colour=STATION[1], check=False)
+    figure.rect(pad_x, 60, pad_w, 400, STATION, radius=10)
+    figure.text(pad_x + 12, 84, "The pad", 14, bold=True, colour=STATION[1], check=False)
+
+    y = top
+    for cable, groups in MAST:
+        first = y
+        count = sum(len(group[0]) for group in groups)
+        figure.rect(sheath_left, first - 11, sheath_right - sheath_left, (count - 1) * pitch + 22, ("#f5f7fa", MUTED),
+                    radius=10, stroke_width=1.2)
+        figure.text(sheath_left + 4, first - 17, f"{cable}: {count} cores", 12, bold=True, colour=MUTED)
+        for cores_in_group, source, destination, spare in groups:
+            group_first = y
+            for core in cores_in_group:
+                figure.line([(left_x + left_w, y), (pad_x, y)], core_colour(core), width=1.8, dashed=spare)
+                figure.text((sheath_left + sheath_right) / 2, y + 4, core, 12, anchor="middle", colour=INK, halo=True)
+                y += pitch
+            middle = (group_first + y - pitch) / 2
+            figure.text(left_x + left_w - 10, middle + 4, source, 12, anchor="end")
+            figure.text(pad_x + 10, middle + 4, destination, 12)
+        y += gap
+
+    # What the pad sends on: a lane to each box, and the pigtail down to the SHT45.
+    out_x = pad_x + pad_w
+    for index, (name, axis, channel) in enumerate(BOXES):
+        bundle_y = 124 + index * 52
+        for wire in range(len(LANE_CORES)):
+            figure.line([(out_x, bundle_y + wire * 5), (out_x + 40, bundle_y + wire * 5)],
+                        core_colour(LANE_CORES[wire]), width=1.4)
+        figure.text(out_x + 48, bundle_y + 12, f"box {name}, channel {channel}", 12, bold=True)
+    figure.text(out_x + 8, 340, f"each lane: {', '.join(LANE_CORES)}", 12)
+    figure.text(out_x + 8, 358, "behind its PTC and its channel", 12)
+    for wire in range(len(PIGTAIL_CORES)):
+        figure.line([(out_x, 400 + wire * 5), (out_x + 40, 400 + wire * 5)], core_colour(PIGTAIL_CORES[wire]),
+                    width=1.4)
+    figure.text(out_x + 48, 412, "the pigtail", 12, bold=True)
+    figure.text(out_x + 8, 438, f"{', '.join(PIGTAIL_CORES)}:", 12)
+    figure.text(out_x + 8, 456, "the SHT45", 12)
+
+    figure.text(20, 490,
+                f"{cores} cores up the mast, {used} used; then {len(BOXES)} × {len(LANE_CORES)} along the arms and "
+                f"{len(PIGTAIL_CORES)} down the pigtail. Dashed: a spare, tied to its cable's ground at both ends.", 12)
+    figure.text(20, 512, "Only DC and static lines share the IRQs' jacket: SDA and SCL ride in a cable of their "
+                "own. The GNSS sits in the core box.", 12)
+    return figure.save()
+
+
+def thunder_direction(celsius=25, azimuth=60, elevation=30):
+    figure = Figure("thunder_direction", 1000, 470)
+    speed = speed_of_sound(celsius)
+    figure.text(20, 30, "Thunder's direction: the four boxes' microphones hear it in turn", 16, bold=True)
+    # Each box's MS3625 sits on its axis, MIC_PORTS[0] in from the box's back.
+    radius = (PAD_SIDE / 2 + ARM_LENGTH + MIC_PORTS[0]) / 100
+    centre_x, centre_y, scale = 250, 265, 380.0          # pixels per metre
+    half = PAD_SIDE / 200
+    toward = (math.sin(math.radians(azimuth)), math.cos(math.radians(azimuth)))   # east, north
+
+    def at(east, north):
+        return centre_x + east * scale, centre_y - north * scale
+
+    # The pad and its arms, faint: only the microphones matter here.
+    left, top = at(-half, half)
+    figure.rect(left, top, 2 * half * scale, 2 * half * scale, ("#f5f7fa", "#cbd2d9"), radius=4, stroke_width=1.2)
+    figure.text(centre_x, centre_y + 5, "the pad", 12, anchor="middle", colour=MUTED, check=False)
+    arrivals, places = {}, {}
+    for name, axis, _ in BOXES:
+        east, north = radius * math.sin(math.radians(axis)), radius * math.cos(math.radians(axis))
+        figure.line([at(half * math.sin(math.radians(axis)), half * math.cos(math.radians(axis))), at(east, north)],
+                    "#cbd2d9", width=2)
+        places[name] = at(east, north)
+        # A plane wave from (azimuth, elevation) reaches a microphone earlier the
+        # further it sits toward the source: its distance along the source's
+        # horizontal direction, times the cosine of the elevation, over the speed of sound.
+        arrivals[name] = -(east * toward[0] + north * toward[1]) * math.cos(math.radians(elevation)) / speed
+    first = min(arrivals.values())
+
+    # The wavefronts, square to the direction the sound travels, and that direction.
+    along = (toward[0], -toward[1])           # toward the source, on the page
+    across = (toward[1], toward[0])
+    for distance in (170, 200, 230):
+        middle = (centre_x + along[0] * distance, centre_y + along[1] * distance)
+        figure.line([(middle[0] - across[0] * 70, middle[1] - across[1] * 70),
+                     (middle[0] + across[0] * 70, middle[1] + across[1] * 70)], SOUND[1], width=1.6, dashed=True)
+    start = (centre_x + along[0] * 262, centre_y + along[1] * 262)
+    end = (centre_x + along[0] * 150, centre_y + along[1] * 150)
+    figure.line([start, end], SOUND[1], width=2.2, arrow_end=True)
+    figure.text(start[0] + 23, start[1] - 24, f"from {azimuth}°, {elevation}° up", 12, bold=True, anchor="middle",
+                colour=SOUND[1], halo=True)
+
+    offsets = {"N": (0, -18, "middle"), "E": (16, 4, "start"), "S": (0, 30, "middle"), "W": (-16, 4, "end")}
+    for name, axis, _ in BOXES:
+        x, y = places[name]
+        figure.circle(x, y, 6, (SOUND[0], SOUND[1]), stroke_width=1.8)
+        delay = arrivals[name] - first
+        label = f"{name}: first" if delay == 0 else f"{name}: +{delay * 1000:.2f} ms"
+        dx, dy, anchor = offsets[name]
+        figure.text(x + dx, y + dy, label, 12, bold=True, anchor=anchor, colour=SOUND[1])
+
+    span = 2 * radius
+    close, distant = 20e-6, 0.3e-3
+
+    def error_degrees(seconds):
+        return math.degrees(speed * seconds / span)
+
+    figure.box(560, 64, 420, "What the delays give",
+               [f"across {span * 100:.0f} cm, at most {span / speed * 1000:.1f} ms apart",
+                f"{close * 1e6:.0f} µs of timing error: about {error_degrees(close):.1f}°",
+                f"{distant * 1e3:.1f} ms of timing error: about {error_degrees(distant):.0f}°",
+                "the bearing, and the elevation, since it comes from above",
+                "with the flash-to-bang distance: a point in 3D"], PLAIN)
+    figure.box(560, 250, 420, "How it is measured",
+               ["each box keeps its MS3625's 16 kHz samples,", "stamped in station time to tens of µs;",
+                "at an onset the FireBeetle takes 0.1 s from each,", "about 3 KB, and cross-correlates them"], PLAIN)
+    figure.text(20, 448, f"Delays computed for a plane wave from {azimuth}° and {elevation}° up, at {celsius} °C. "
+                "A close strike's crack times to tens of µs; a distant rumble only to tenths of a millisecond.", 12)
     return figure.save()
 
 
 def power():
     figure = Figure("power", 1060, 540)
-    figure.text(20, 30, "Power: one panel, two cells, and no switching converter of its own", 16, bold=True)
+    figure.text(20, 30, "Power: one panel, two packs, and no switching converter of its own", 16, bold=True)
 
-    solar = figure.box(20, 115, 150, "Solar panel", ["5–6 V, about 5 W", "on the core box"], POWER, height=70)
+    solar = figure.box(20, 115, 150, "Solar panel", ["5–6 V", "on the core box's lid"], POWER, height=70)
     rows = []
+    chargers = {2: ("2 × CN3065", ["in parallel: 2 A", "IN and BAT only"]),
+                1: ("CN3065", ["linear charger", "IN and BAT only"])}
     for number, top, role, bus in ((2, 60, "the rail", "B"), (1, 170, "the core", "A")):
         thermostat = figure.box(215, top, 190, f"Thermostat {number}", ["KSD9700, 45 °C, NC", f"taped to cell {number}"],
                                 POWER, height=70)
-        charger = figure.box(440, top, 170, f"CN3065 {number}", ["linear charger", "IN and BAT only"], POWER,
-                             height=70)
-        cell = figure.box(645, top, 190, f"Cell {number}, 5000 mAh", [f"{role}: about 18 Wh", f"NTC; MAX17043, bus {bus}"],
+        title, lines = chargers[number]
+        charger = figure.box(440, top, 170, title, lines, POWER, height=70)
+        cell = figure.box(645, top, 190, f"Cell {number}: 4 × 18650", [f"{role}: 30–44 Wh", f"NTC; MAX17043, bus {bus}"],
                           POWER, height=70)
         figure.line([thermostat["right"], charger["left"]], POWER[1], arrow_end=True)
         figure.line([charger["right"], cell["left"]], POWER[1], arrow_end=True)
@@ -591,19 +1095,19 @@ def power():
                 12, colour=POWER[1])
 
     # Cell 2, on top, feeds the switched rail down the right; cell 1 feeds the core
-    # and the octagon from below. The two lines never cross.
+    # and the pad from below. The two lines never cross.
     core_bus_y = 300
     core_cell = rows[1][1]
     figure.line([core_cell["bottom"], (core_cell["bottom"][0], core_bus_y), (445, core_bus_y)], POWER[1], width=2.4)
     figure.line([rows[0][1]["right"], (955, 95), (955, 330)], POWER[1], width=2.4, arrow_end=True)
-    regulator = figure.box(340, 330, 210, "3.3 V regulator", ["in the octagon, behind", "a switch: off at reset"], POWER)
+    regulator = figure.box(340, 330, 210, "3.3 V regulator", ["on the pad, behind", "a switch: off at reset"], POWER)
     boost = figure.box(580, 330, 220, "Straight from cell 1", ["into the FireBeetle's VCC", "a 5 V boost in reserve"], POWER)
     switch = figure.box(870, 330, 170, "Switched rail", ["AO3401A + AO3400", "on all the time"], POWER)
     for x in (445, 690):
         figure.line([(x, core_bus_y), (x, 330)], POWER[1], arrow_end=True)
-    loads = figure.box(340, 440, 210, "The octagon", ["SEN0290s, SHT45, QMI8658C,", "PCA9548A, the pull-ups"], STATION)
+    loads = figure.box(340, 440, 210, "The pad", ["SEN0290s, SHT45, PCA9548A,", "bus B's pull-ups"], STATION)
     beetle = figure.box(580, 440, 220, "FireBeetle 2", ["3.3 V: GNSS, DS3231, SEN0253"], STATION)
-    nodes = figure.box(870, 440, 170, "8 flash sensors", ["a PTC on each lane"], LIGHT)
+    nodes = figure.box(870, 440, 170, f"{len(BOXES)} flash boxes", ["a PTC on each lane"], LIGHT)
     figure.line([(445, 330 + regulator["h"]), (445, loads["y"])], POWER[1], arrow_end=True)
     figure.line([(690, 330 + boost["h"]), (690, beetle["y"])], POWER[1], arrow_end=True)
     figure.line([(955, 330 + switch["h"]), (955, nodes["y"])], POWER[1], arrow_end=True)
@@ -617,13 +1121,13 @@ def power():
 
 def lane():
     figure = Figure("lane", 960, 450)
-    figure.text(20, 30, "The switched rail: the eight lanes, off at reset, then on all the time", 16, bold=True)
+    figure.text(20, 30, f"The switched rail: the {NUMBER_WORDS[len(BOXES)]} lanes, off at reset, then on all the time",
+                16, bold=True)
     pull_up, series, miller = 100e3, 10e3, 220e-9
     # Assumptions for the switch-on estimate, marked approx. in the text: the
-    # AO3401A's gate sits about 1.2 V below its source while the lane rises (its
-    # Miller plateau at a small load), and each of the eight sensors puts about 10 µF
-    # on the rail.
-    plateau, lane_capacitance, cell_high = 1.2, 8 * 10e-6, 4.2
+    # AO3401A's gate sits about 1.2 V below its source while the rail rises (its
+    # Miller plateau at a small load), and each box puts about 10 µF on the rail.
+    plateau, lane_capacitance, cell_high = 1.2, len(BOXES) * 10e-6, 4.2
 
     def resistor(x, top, bottom, label, label_side):
         figure.rect(x - 13, top, 26, bottom - top, PLAIN, radius=3)
@@ -645,7 +1149,7 @@ def lane():
     figure.text(498, 124, "G", 11, bold=True)
     figure.line([(560, 80), (920, 80)], INK, width=2, arrow_end=True)
     figure.text(800, 70, "switched rail, up the mast", 12, anchor="middle")
-    figure.text(800, 100, "to 8 lanes, a PTC on each", 11, anchor="middle", colour=MUTED)
+    figure.text(800, 100, f"to {len(BOXES)} lanes, a PTC on each", 11, anchor="middle", colour=MUTED)
 
     # The gate: 100 kΩ to the cell holds it off; 10 kΩ in series from the driver
     # pulls it on; 220 nF from gate to drain slows the rail's rise (a Miller soft start).
@@ -690,81 +1194,12 @@ def lane():
                    "at boot: 100 kΩ holds the AO3400 off",
                    f"gate when on: −{3.0 * on_fraction:.1f} to −{4.2 * on_fraction:.1f} V",
                    "AO3401A: specified down to −2.5 V",
-                   f"rail rises ~{slew / 1000:.1f} V/ms: ~{inrush * 1000:.0f} mA into 80 µF",
+                   f"rail rises ~{slew / 1000:.1f} V/ms: ~{inrush * 1000:.0f} mA into {lane_capacitance * 1e6:.0f} µF",
                    "power the rail, then the channels",
                    "cut: the channels first, then power",
-                   "never a sensor's USB on a lane",
+                   "never a box's USB on a lane",
                ],
                PLAIN)
-    return figure.save()
-
-
-def card():
-    figure = Figure("card", 1000, 500)
-    figure.text(20, 30, "The card: a small FAT32 partition and a log ring", 16, bold=True)
-    card_bytes, block_bytes, header_bytes = 64e9, 512, 20
-    blocks = card_bytes / block_bytes
-    search_reads = math.ceil(math.log2(blocks))
-
-    figure.text(40, 58, "64 GB microSD, high-endurance", 12, colour=MUTED)
-    figure.rect(40, 68, 40, 40, PLAIN, radius=3)
-    figure.text(60, 93, "MBR", 11, bold=True, anchor="middle", check=False)
-    figure.rect(80, 68, 220, 40, TIME, radius=3)
-    figure.text(190, 93, "FAT32: images, settings", 12, bold=True, anchor="middle", colour=TIME[1], check=False)
-    figure.rect(300, 68, 660, 40, STATION, radius=3)
-    figure.text(630, 93, "log ring: the rest of the card, in 512-byte blocks", 12, bold=True, anchor="middle",
-                colour=STATION[1], check=False)
-
-    # A stretch of the ring, magnified: physical order left to right, the newest
-    # block just before the oldest, which is the next to be written over.
-    figure.line([(600, 108), (120, 150)], MUTED, width=1, dashed=True)
-    figure.line([(700, 108), (880, 150)], MUTED, width=1, dashed=True)
-    streams = {7: LIGHT, 8: SOUND, 9: RADIO}
-    cells = [
-        (2001, 7, 40), (2002, 8, 0), (2003, 8, 1), (2004, 8, 2), (2005, 7, 41), (2006, 9, 0), (2007, 9, 1),
-        (1990, 7, 33), (1991, 7, 34), (1992, 7, 35), (1993, 7, 36), (1994, 7, 37),
-    ]
-    width = (880 - 120) / len(cells)
-    for index, (sequence, stream, position) in enumerate(cells):
-        x = 120 + index * width
-        figure.rect(x + 2, 160, width - 4, 46, streams[stream], radius=4)
-        figure.text(x + width / 2, 179, f"{sequence}", 11, bold=True, anchor="middle", check=False)
-        figure.text(x + width / 2, 196, f"s{stream} #{position}", 11, anchor="middle", check=False)
-    newest_x = 120 + 6.5 * width
-    oldest_x = 120 + 7.5 * width
-    figure.text(newest_x, 150, "newest", 12, bold=True, anchor="middle")
-    figure.line([(newest_x, 154), (newest_x, 160)], INK, width=1.4)
-    figure.text(oldest_x, 226, "oldest: written over next", 12, bold=True, anchor="middle")
-    figure.line([(oldest_x, 206), (oldest_x, 214)], INK, width=1.4)
-    figure.text(120, 226, "s7 a log, s8 a recording, s9 an image (an 18-block ring)", 12, colour=MUTED)
-
-    # One block, field by field.
-    figure.text(60, 262, "One block = one 512-byte sector", 13, bold=True)
-    fields = [
-        ("magic+format", 2, 110), ("length", 2, 80), ("sequence", 4, 100), ("stream", 4, 90),
-        ("index", 4, 80), ("CRC32", 4, 80), ("payload", block_bytes - header_bytes, 340),
-    ]
-    if sum(size for _, size, _ in fields) != block_bytes:
-        raise ValueError("the block's fields do not add up to a sector")
-    x = 60
-    for name, size, box_width in fields:
-        palette = PLAIN if name == "payload" else STATION
-        figure.rect(x, 272, box_width, 36, palette, radius=2)
-        if text_width(name, 12, True) > box_width - 8:
-            raise ValueError(f"field label '{name}' overflows its box")
-        figure.text(x + box_width / 2, 295, name, 12, bold=True, anchor="middle", check=False)
-        figure.text(x + box_width / 2, 326, f"{size} B", 11, anchor="middle", colour=MUTED)
-        x += box_width
-    overhead = header_bytes / block_bytes * 100
-    figure.text(60, 350, f"Header {header_bytes} bytes, payload {block_bytes - header_bytes}: {overhead:.1f} % overhead. "
-                "The CRC covers the rest, seeded with the card's id.", 12)
-
-    figure.box(40, 372, 300, "The newest block",
-               ["the sequence drops at one place", f"binary search: {search_reads} reads", "then a scan past bad blocks"], PLAIN)
-    figure.box(355, 372, 300, "Streams",
-               ["the first block describes it", "NVS lists the open ones", "a cut transfer resumes"], PLAIN)
-    figure.box(670, 372, 290, "Images",
-               ["copied into FAT32 when landed", "read back before it counts", "the ring copy kept till then"], PLAIN)
     return figure.save()
 
 
@@ -779,11 +1214,11 @@ def timing(celsius=25):
     def x_of(seconds):
         return left + (right - left) * seconds / span
 
-    # PPS marks: one a second; each sensor is given station time over its lane.
+    # PPS marks: one a second; each box is given station time over its lane.
     for second in range(0, 61):
         figure.line([(x_of(second), 92), (x_of(second), 102)], TIME[1], width=1.2)
-    figure.text(left, 82, "Station time: PPS while the GNSS is on, the DS3231's 1 Hz between; each sensor gets it in two steps", 12,
-                colour=TIME[1])
+    figure.text(left, 82, "Station time: the GNSS's PPS, on all the time; the DS3231's 1 Hz without a fix; each box "
+                "gets it in two steps", 12, colour=TIME[1])
 
     figure.line([(left, axis_y), (right, axis_y)], INK, width=1.6, arrow_end=True)
     for second in range(0, 61, 10):
@@ -792,8 +1227,8 @@ def timing(celsius=25):
 
     # The flash, at zero.
     figure.line([(x_of(0), 112), (x_of(0), axis_y)], LIGHT[1], width=3)
-    figure.text(x_of(0) + 8, 128, "flash: light at the ring in nanoseconds;", 12, colour=LIGHT[1])
-    figure.text(x_of(0) + 8, 145, "each sensor's peak detector holds it ~1 ms for the ADC", 12, colour=LIGHT[1])
+    figure.text(x_of(0) + 8, 128, "flash: light at the boxes in nanoseconds;", 12, colour=LIGHT[1])
+    figure.text(x_of(0) + 8, 145, "each look's peak detector holds it ~1 ms for the ADC", 12, colour=LIGHT[1])
 
     for distance in (1, 5, 10, 16):
         arrival = distance * seconds_per_km
@@ -816,7 +1251,8 @@ def timing(celsius=25):
 
 
 def main():
-    paths = [overview(), layout(), receivers(), ring(), flash_sensor(), lane(), power(), card(), timing()]
+    paths = [overview(), layout(), receivers(), boxes(), flash_box(), box_signals(), mast(), thunder_direction(),
+             lane(), power(), timing()]
     for path in paths:
         print(path.relative_to(HERE.parent.parent))
 
