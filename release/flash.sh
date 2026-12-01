@@ -77,8 +77,8 @@ PURPOSE="$(field purpose)"
 WHAT="flashing the wrong board replaces its firmware"
 
 # **The board these images are for, by name: `lightning`, the terminal.**
-# lightning's list holds more than the terminal -- the station's core, an
-# ESP32-P4, is on it -- and any board on the list may be opened, so "which one
+# lightning's list can hold more than the terminal -- an ESP32-P4 has been on
+# it -- and any board on the list may be opened, so "which one
 # is this image for" has to be said, not left to whichever entry comes first.
 # garden's `board_flash_guard` compares the board behind the port with it
 # immediately before the write. `$BOARD`, or `$BOARD_MAC` for a one-off, names
@@ -204,8 +204,8 @@ PORT="$(board_flash_guard "$SOCKET" "$CHIP" "$INFO" "$MEANT")" || exit 1
 # can pull; the USB peripheral's own reset is what puts it into the downloader.
 #
 # **`--chip`, so espflash itself refuses any other chip** -- after it connects
-# and before it writes anything. lightning's list holds more than the terminal:
-# the station's core is an ESP32-P4, and these images are for the C3.
+# and before it writes anything. lightning's list can hold more than the
+# terminal -- an ESP32-P4 has been on it -- and these images are for the C3.
 espflash flash --chip "$CHIP" --port "$PORT" --non-interactive --before usb-reset \
     --bootloader "$DIR/bootloader.bin" \
     --partition-table "$DIR/partition-table.bin" \

@@ -80,8 +80,8 @@ WHAT="flashing the wrong board replaces its firmware"
 ASKED_PORT="${1:-}"
 
 # **The board this image is for, by name: `lightning`, the terminal.**
-# lightning's list holds more than the terminal -- the station's core, an
-# ESP32-P4, is on it -- and any board on the list may be opened, so "which one
+# lightning's list can hold more than the terminal -- an ESP32-P4 has been on
+# it -- and any board on the list may be opened, so "which one
 # is this image for" has to be said, not left to whichever entry comes first.
 # garden's `board_flash_guard` compares the board behind the port with it
 # immediately before the write. `$BOARD`, or `$BOARD_MAC` for a one-off, names
@@ -142,9 +142,9 @@ echo
 # the USB-JTAG-Serial peripheral, and it connects first time.
 #
 # **`--chip`, so espflash itself refuses any other chip** -- after it connects
-# and before it writes anything. lightning's list holds more than the terminal:
-# the station's core is an ESP32-P4, and without this an image built for the C3
-# terminal would be written to it.
+# and before it writes anything. lightning's list can hold more than the
+# terminal -- an ESP32-P4 has been on it -- and without this an image built for
+# the C3 terminal could be written to another chip.
 #
 # garden's order, in which **nothing opens the port before it is checked and
 # locked**: the port, asked of sysfs and compared with the board meant (above);

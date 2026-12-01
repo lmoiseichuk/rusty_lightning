@@ -954,7 +954,7 @@ check="$(python3 tools/portlock.py "$port")" && read -r _ lock <<<"$check" && fl
 
 **Every write passes `--chip esp32c3`**, so espflash and esptool refuse any
 other chip after connecting and before writing anything. lightning's list can
-hold more than terminals — the station's core is an ESP32-P4 — and an image
+hold more than terminals — an ESP32-P4 has been on it — and an image
 built for the C3 must never land on one.
 
 The rules and the lookups are garden's `tools/board.sh`, in the `garden`

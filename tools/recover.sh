@@ -270,8 +270,8 @@ while (( attempt < MAX_ATTEMPTS )); do
     #
     # **`--chip esp32c3` is not one of those overrides.** It changes neither the
     # reset nor the connection: it makes esptool compare the chip it reached
-    # with a C3, and stop before erasing anything when it is not one -- the
-    # station core on lightning's list is an ESP32-P4.
+    # with a C3, and stop before erasing anything when it is not one -- an
+    # ESP32-P4 has been on lightning's list.
     if ! erase_out=$(timeout 40 esptool --chip esp32c3 --port "$PORT" erase-flash 2>&1); then
         last_error=$(grep -iE 'error|exception|failed' <<<"$erase_out" | head -2 | tr '\n' ' ')
         [[ -z "$last_error" ]] && last_error="erase timed out with no output (port vanished mid-attempt)"
