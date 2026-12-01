@@ -101,6 +101,12 @@ def summary(text):
     it names the code a file was reworked from -- and a bare `//!` under it.
     Read as the opening sentence, that notice would be every module's summary,
     so the paragraph it starts is skipped first.
+
+    **Nor is a quoted licence.** A file reworked from someone else's code may
+    carry that code's licence after the notice, quoted line by line as
+    `//! > ...` -- `as3935.rs` carries DFRobot's. Every quoted line before the
+    module's own sentence is skipped too, or the licence's first sentence
+    becomes the module's summary.
     """
     lines = text.splitlines()
     if lines and lines[0].startswith("//!") and "Copyright" in lines[0]:
@@ -120,6 +126,11 @@ def summary(text):
                 break
             continue
         body = stripped[3:].strip()
+        # A quoted line belongs to a carried licence, not to the module.
+        if body.startswith(">"):
+            if collected:
+                break
+            continue
         if not body:
             if collected:
                 break
