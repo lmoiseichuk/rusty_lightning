@@ -81,8 +81,8 @@ ASKED_PORT="${1:-}"
 
 # **The board this image is for, by name: `lightning`, the terminal.**
 # lightning's list can hold more than the terminal -- an ESP32-P4 has been on
-# it -- and any board on the list may be opened, so "which one
-# is this image for" has to be said, not left to whichever entry comes first.
+# it -- and any board on the list may be opened, so "which one is this image
+# for" has to be said, not left to whichever entry comes first.
 # garden's `board_flash_guard` compares the board behind the port with it
 # immediately before the write. `$BOARD`, or `$BOARD_MAC` for a one-off, names
 # another terminal on the list instead; either is still checked against it.

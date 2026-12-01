@@ -189,8 +189,8 @@ biggest open question is stated in [§8 of the scanning
 guide](doc/scanning.md) — whether the disturbers *are* the storm — and it needs
 one armed `events` window during a real one to answer.
 
-The outdoor station that grew out of it, a core and four flash boxes on the
-roof, has its own repository now:
+The outdoor station that grew out of this sensor's deafness indoors, a core
+and four flash boxes on the roof, has its own repository now:
 [rusty_lightning_station](https://github.com/lmoiseichuk/rusty_lightning_station).
 Its design began here, in `doc/station/`, and moved there with its history.
 
